@@ -126,6 +126,7 @@ async def test_configuration_to_dataframe(
     assert df[0, "temperature"] == 10
     assert df[0, "configuration_id"] == configuration_id
     assert df[0, "design_id"] == 21637
+    assert df["flavour"].unique().to_list() == [""]
     assert "bad_col" not in df.columns
 
     file_path = (
@@ -270,6 +271,7 @@ async def test_write_summary_options(
         df = polars.read_parquet(parquet_path)
         assert df.schema == polars.Schema(CONFSUMMARY_PARQUET_SCHEMA)
         assert df[0, "rotator_angle"] == 1.5
+        assert df["flavour"].unique().to_list() == ["F"]
 
     if parquet_expected and use_s3_bucket:
         assert staged_path.read_bytes() == parquet_path.read_bytes()

@@ -18,7 +18,10 @@ import pytest
 import jaeger
 from jaeger.exceptions import JaegerError
 from jaeger.target import Configuration
-from jaeger.target.schemas import CONFSUMMARY_PARQUET_SCHEMA
+from jaeger.target.schemas import (
+    CONFSUMMARY_FIBER_MAP_SCHEMA,
+    CONFSUMMARY_PARQUET_SCHEMA,
+)
 from jaeger.target.tools import (
     _read_confSummary_raw,
     confSummary_to_dataframe,
@@ -59,11 +62,11 @@ def staging_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
     yield staging
 
 
-def _get_test_dataframe(header_updates: dict | None = None):
+def _get_test_dataframe(header_updates: dict | None = None, flavour: str = ""):
     header, fibermap = _read_confSummary_raw(TEST_CONFSUMMARY)
     header.update(header_updates or {})
 
-    return confSummary_to_dataframe(header, fibermap)
+    return confSummary_to_dataframe(header, fibermap, flavour=flavour)
 
 
 def test_confSummary_to_dataframe():
@@ -75,6 +78,12 @@ def test_confSummary_to_dataframe():
     assert df["configuration_id"].unique().to_list() == [26]
     assert df["observatory"].unique().to_list() == ["APO"]
     assert df["instruments"].unique().to_list() == ["BOSS APOGEE"]
+
+    # The header columns go first, with flavour after configuration_id. The
+    # flavour of a normal confSummary is an empty string, not null.
+    assert df.columns[:3] == ["configuration_id", "flavour", "robostrategy_run"]
+    assert df.columns[-1] == CONFSUMMARY_FIBER_MAP_SCHEMA[-1][0]
+    assert df["flavour"].unique().to_list() == [""]
 
     # Sorted by positionerId and fiberType.
     assert df.equals(df.sort(["positionerId", "fiberType"]))
@@ -102,7 +111,7 @@ def test_confSummary_to_dataframe_nulls():
             assert not (df[column] == -999).any(), column
             if dtype.is_float():
                 assert not df[column].is_nan().any(), column
-        elif dtype == polars.String:
+        elif dtype == polars.String and column != "flavour":
             assert not (df[column] == "").any(), column
 
     # Values that indicate missing data in the Yanny file.
@@ -136,12 +145,22 @@ def test_confSummary_to_dataframe_unknown_header():
 
 def test_confSummary_dataframes_concatenate():
     df = _get_test_dataframe()
-    df_F = _get_test_dataframe({"rotator_angle": 10.0, "fvc_rms": 0.01})
+    df_F = _get_test_dataframe({"rotator_angle": 10.0, "fvc_rms": 0.01}, "F")
 
     assert df_F["rotator_angle"].unique().to_list() == [10.0]
 
     concat = polars.concat([df, df_F])
     assert concat.height == 3000
+    assert sorted(concat["flavour"].unique().to_list()) == ["", "F"]
+
+
+@pytest.mark.parametrize("flavour", ["", "F", "S", "FS"])
+def test_confSummary_to_dataframe_flavour(flavour: str):
+    df = _get_test_dataframe(flavour=flavour)
+
+    assert df.schema == polars.Schema(CONFSUMMARY_PARQUET_SCHEMA)
+    assert df["flavour"].null_count() == 0
+    assert df["flavour"].unique().to_list() == [flavour]
 
 
 def test_get_confSummary_staging_path(staging_dir: pathlib.Path):
@@ -249,3 +268,4 @@ def test_copy_summary_file_parquet(
         assert df["configuration_id"].unique().to_list() == [2]
         assert df["design_id"].unique().to_list() == [100]
         assert df["cloned_from"].unique().to_list() == [1]
+        assert df["flavour"].unique().to_list() == ["F"]

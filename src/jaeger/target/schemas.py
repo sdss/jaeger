@@ -88,8 +88,11 @@ SchemaType = Mapping[
 
 # Schema of the confSummary(F) header keywords, in the order in which they are
 # written to the Yanny files. The FVC keywords are only populated in confSummaryF.
+# flavour is not written to the Yanny files; it is the suffix of the summary file
+# ("" for confSummary, "F" for confSummaryF, etc.) and is never null.
 CONFSUMMARY_HEADER_SCHEMA: dict[str, polars.DataType] = {
     "configuration_id": polars.Int32(),
+    "flavour": polars.String(),
     "robostrategy_run": polars.String(),
     "fps_calibrations_version": polars.String(),
     "jaeger_version": polars.String(),
@@ -119,18 +122,17 @@ CONFSUMMARY_HEADER_SCHEMA: dict[str, polars.DataType] = {
     "fvc_image_path": polars.String(),
 }
 
-# Schema of the confSummary(F) Parquet files. The FIBERMAP columns (with the
-# same names and types as in the Yanny files) followed by the header keywords as
-# columns. This matches the schema of the confSummaryS(F) Parquet files generated
-# in Utah. confSummary and confSummaryF files share the same schema.
+# Schema of the confSummary(F) Parquet files. The header keywords as columns
+# followed by the FIBERMAP columns (with the same names and types as in the Yanny
+# files). All flavours of the summary files share the same schema.
 CONFSUMMARY_PARQUET_SCHEMA: dict[str, polars.DataType] = {
+    **CONFSUMMARY_HEADER_SCHEMA,
     **polars.DataFrame(
         numpy.empty(
             (0,),
             dtype=[(name, dtype) for name, dtype, _ in CONFSUMMARY_FIBER_MAP_SCHEMA],
         )
     ).schema,
-    **CONFSUMMARY_HEADER_SCHEMA,
 }
 
 # Values that indicate missing data in the confSummary files, in addition to -999

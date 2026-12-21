@@ -1091,7 +1091,11 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             # Failing to write the Parquet file should not prevent the
             # configuration from being loaded.
             try:
-                summary_df = confSummary_to_dataframe(header, fibermap)
+                summary_df = confSummary_to_dataframe(
+                    header,
+                    fibermap,
+                    flavour=flavour,
+                )
                 write_confSummary_parquet(summary_df, parquet_path)
 
                 written_path = written_path or str(parquet_path)

@@ -344,7 +344,7 @@ def copy_summary_file(
         try:
             header, fibermap = _read_confSummary_raw(new_path)
             parquet_path = write_confSummary_parquet(
-                confSummary_to_dataframe(header, fibermap),
+                confSummary_to_dataframe(header, fibermap, flavour=flavour),
                 new_path.with_suffix(".parquet"),
             )
             stage_confSummary_parquet(parquet_path, configuration_id1, flavour)
@@ -460,16 +460,18 @@ def get_confSummary_staging_path(
 def confSummary_to_dataframe(
     header: Mapping[str, Any],
     fibermap: polars.DataFrame | numpy.ndarray | Table,
+    flavour: str = "",
 ) -> polars.DataFrame:
     """Creates a data frame for the Parquet ``confSummary`` files.
 
-    The data frame contains the ``FIBERMAP`` columns followed by the header
-    keywords as columns, and its schema is `.CONFSUMMARY_PARQUET_SCHEMA`, which
-    matches the ``confSummaryS(F)`` Parquet files generated at Utah. The same
+    The data frame contains the header keywords as columns followed by the
+    ``FIBERMAP`` columns, and its schema is `.CONFSUMMARY_PARQUET_SCHEMA`. The same
     schema is used for all flavours of the summary files; header keywords that
     are not present (e.g., the FVC keywords in ``confSummary``) are set to null.
     Values that indicate missing data (``-999``, empty strings, etc.) are
-    replaced with nulls.
+    replaced with nulls. A ``flavour`` column with the suffix of the summary
+    file (``""`` for ``confSummary``, ``"F"`` for ``confSummaryF``, etc.) is
+    added after ``configuration_id``; it is never null.
 
     Parameters
     ----------
@@ -477,6 +479,8 @@ def confSummary_to_dataframe(
         The header keyword-values of the summary file.
     fibermap
         The ``FIBERMAP`` table of the summary file.
+    flavour
+        The flavour of the summary file: ``""``, ``"F"``, ``"S"``, or ``"FS"``.
 
     Returns
     -------
@@ -491,6 +495,10 @@ def confSummary_to_dataframe(
         fibermap = polars.DataFrame(fibermap)
 
     data = fibermap.with_columns(polars.selectors.binary().cast(polars.String()))
+
+    # The flavour is not a keyword in the Yanny files but it is part of the
+    # Parquet header schema.
+    header = {**header, "flavour": flavour}
 
     unknown_keys = [key for key in header if key not in CONFSUMMARY_HEADER_SCHEMA]
     if len(unknown_keys) > 0:
@@ -524,6 +532,10 @@ def confSummary_to_dataframe(
     # Replace values that indicate missing data with nulls.
     null_exprs: list[polars.Expr] = []
     for column, dtype in CONFSUMMARY_PARQUET_SCHEMA.items():
+        if column == "flavour":
+            # The flavour of a normal confSummary is an empty string, not a null.
+            continue
+
         extra_values = CONFSUMMARY_PARQUET_NULL_VALUES.get(column, [])
 
         if dtype.is_numeric():
@@ -648,8 +660,8 @@ def configuration_to_dataframe(
     configuration
         The `.BaseConfiguration` or subclass instance.
     flavour
-        The flavour of the summary file, e.g., ``""`` or ``"F"``. Only used to
-        determine the default ``write_path``.
+        The flavour of the summary file, e.g., ``""`` or ``"F"``. Used for the
+        ``flavour`` column and to determine the default ``write_path``.
     headers
         A dictionary of header keyword-values that override the default ones.
     fibre_data
@@ -674,7 +686,7 @@ def configuration_to_dataframe(
         fibre_data=fibre_data,
     )
 
-    data = confSummary_to_dataframe(header, fibermap)
+    data = confSummary_to_dataframe(header, fibermap, flavour=flavour)
 
     if write:
         if write_path is None:
