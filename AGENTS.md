@@ -44,6 +44,7 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Unless explicitly asked, commit the changes directly to main, but do not commit and push in one action, since the user may change their mind and want to open a PR with the just committed changes.
 - Try to follow the 72/80 rule for commit messages. It's OK to go a bit over 72 (but ideally no more than 80 characters) if necessary for clarity.
 - Keep PR titles reasonably short (ideally no more than 60 characters but more if needed for clarity).
+- When working on several branches in Claude Code in VSCode, use `git worktree` instead of `git checkout/git` switch in the main working tree. Never change the branch of the checkout open in the editor.
 
 ### Git & GitHub Workflow
 
