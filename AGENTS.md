@@ -53,6 +53,7 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - When working on a GitHub issue, create a branch prefixed with the issue number (e.g., `fix/42-short-description` or `feat/42-short-description`).
 - Reference the issue number in commit messages.
 - Always include `Closes #42` (or `Fixes #42`) in the PR description body so GitHub auto-links and closes the issue on merge.
+- When asked to work on an issue, assign it to the user.
 
 ### Maintaining the CHANGELOG.md file
 
