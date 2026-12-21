@@ -32,3 +32,8 @@ jobs:
           uv tool install ruff
           ruff check src/ tests/
           ruff format --check src/ tests/
+
+      - name: Type check with ty
+        run: |
+          uv sync --frozen
+          uv run ty check
