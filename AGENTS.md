@@ -45,6 +45,13 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Try to follow the 72/80 rule for commit messages. It's OK to go a bit over 72 (but ideally no more than 80 characters) if necessary for clarity.
 - Keep PR titles reasonably short (ideally no more than 60 characters but more if needed for clarity).
 
+### Git & GitHub Workflow
+
+- Use the `gh` CLI for all GitHub interactions.
+- When working on a GitHub issue, create a branch prefixed with the issue number (e.g., `fix/42-short-description` or `feat/42-short-description`).
+- Reference the issue number in commit messages.
+- Always include `Closes #42` (or `Fixes #42`) in the PR description body so GitHub auto-links and closes the issue on merge.
+
 ### Maintaining the CHANGELOG.md file
 
 - The CHANGELOG file is a Markdown file in which the second level header is the release version, in the format `## <version> - <release-date>` (for example `## 1.11.1 - April 28, 2026`). Possible subsections are:
