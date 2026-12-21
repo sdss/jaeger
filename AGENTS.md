@@ -36,6 +36,8 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Keep the code compatible with both observatories (APO and LCO). Site-specific values belong in the configuration files, not in the code.
 - Avoid unrelated refactors or broad cleanup in the same patch.
 - Add or update tests for any bug fix or feature change that affects runtime behaviour. Use the virtual CAN interface and the test fixtures in `tests/conftest.py` instead of real hardware.
+- New and changed code should aim for full test coverage. This is not a blocking requirement (some code paths depend on hardware and are hard to exercise), but uncovered lines in a change should be the exception, and the overall coverage of the package should not decrease.
+- Keep tests fast. Mock long waits, hardware, and process-pool work (for example `kaiju` planning or snapshots) unless that is what the test is about.
 - Match the surrounding style and naming conventions of the file being edited.
 - Use `jaeger.log` (or `jaeger.can_log` for CAN traffic) for messages from the library. In actor commands, report to the user through the command (`command.info()`, `command.warning()`, `command.fail()`, etc.) and the actor keywords.
 - Do not block the event loop. Run blocking or CPU-heavy work (for example `kaiju` path planning or image processing) in an executor.

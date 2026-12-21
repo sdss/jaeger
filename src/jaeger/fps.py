@@ -960,7 +960,7 @@ class FPS(BaseFPS):
             )
 
         if snapshot:
-            if self.locked_by is not None:
+            if len(self.locked_by) > 0:
                 highlight = self.locked_by[0]
             else:
                 highlight = None
@@ -1438,6 +1438,7 @@ class FPS(BaseFPS):
 
         result = await get_snapshot(
             path,
+            fps=self,
             positions=positions,
             collision_buffer=collision_buffer,
             highlight=highlight,

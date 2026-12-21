@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import os
+import pathlib
+import socket
 import urllib.request
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy
 import pytest
+import yaml
 from pymodbus.server import ServerAsyncStop, StartAsyncTcpServer
 from pymodbus.simulator import DataType, SimData, SimDevice
 
@@ -27,39 +31,72 @@ from sdsstools import read_yaml_file
 from jaeger.fps import _FPS_INSTANCES
 from jaeger.testing import MockFPS
 
+from . import TEST_DATABASE
+
 
 if TYPE_CHECKING:
     from sdssdb.connection import PeeweeDatabaseConnection
 
 
+@pytest.fixture(scope="session")
+def ieb_port():
+    """Returns a free port for the mock IEB Modbus server.
+
+    Using a free port instead of a fixed one allows running several test
+    sessions concurrently.
+
+    """
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@pytest.fixture(scope="session")
+def ieb_config_file(ieb_port: int, tmp_path_factory: pytest.TempPathFactory):
+    """Writes a copy of the IEB test configuration that uses ``ieb_port``."""
+
+    ieb_config = read_yaml_file(
+        os.path.join(os.path.dirname(__file__), "data/ieb_test.yaml")
+    )
+    ieb_config["port"] = ieb_port
+
+    path = tmp_path_factory.mktemp("ieb") / "ieb_test.yaml"
+    with open(path, "w") as fd:
+        yaml.dump(dict(ieb_config), fd)
+
+    return str(path)
+
+
+@pytest.fixture(scope="session")
+def logs_dir(tmp_path_factory: pytest.TempPathFactory):
+    """A temporary directory for the logs and files written during the tests."""
+
+    return tmp_path_factory.mktemp("logs")
+
+
 @pytest.fixture(autouse=True)
-def setup_config():
+def setup_config(ieb_config_file: str, logs_dir: pathlib.Path):
     import jaeger
     from jaeger import config
 
     TEST_CONFIG_FILE = os.path.join(os.path.dirname(__file__), "data/virtual_fps.yaml")
-    IEB_TEST_CONFIG_FILE = os.path.join(os.path.dirname(__file__), "data/ieb_test.yaml")
 
     config["safe_mode"] = False
-    config["ieb"]["config"] = IEB_TEST_CONFIG_FILE
+    config["ieb"]["config"] = ieb_config_file
     config["fps"]["start_pollers"] = True
-
-    config["fps"]["snapshot_path"] = "/var/tmp/logs/jaeger/snapshots"
-    config["fps"]["trajectory_dump_path"] = "/var/tmp/logs/jaeger/trajectories"
     config["fps"]["use_lock"] = False
 
-    if os.environ.get("CI", "False") != "False":
-        tmp = os.environ.get("RUNNER_TEMP")
-
-        for section, subsection in [
-            ("actor", "log_dir"),
-            ("fps", "snapshot_path"),
-            ("fps", "configuration_snapshot_path"),
-            ("positioner", "trajectory_dump_path"),
-        ]:
-            config[section][subsection] = config[section][subsection].replace(
-                "/data", tmp
-            )
+    # Redirect all the files written by jaeger to a temporary directory.
+    for section, subsection in [
+        ("actor", "log_dir"),
+        ("fps", "snapshot_path"),
+        ("fps", "configuration_snapshot_path"),
+        ("fps", "robot_grid_dumps"),
+        ("positioner", "trajectory_dump_path"),
+        ("fvc", "log_dir"),
+    ]:
+        config[section][subsection] = str(logs_dir / section / subsection)
 
     # Disable logging to file.
     if jaeger.log.fh:
@@ -101,7 +138,7 @@ def test_config(setup_config):
 
 
 @pytest.fixture()
-async def ieb_server():
+async def ieb_server(ieb_port: int):
     # Non-shared blocks: (coils, discrete inputs, holding registers, input registers).
     # Addresses are zero-based, identical to the request addresses.
     device = SimDevice(
@@ -114,7 +151,9 @@ async def ieb_server():
         ),
     )
 
-    task = asyncio.create_task(StartAsyncTcpServer(device, address=("0.0.0.0", 5020)))
+    task = asyncio.create_task(
+        StartAsyncTcpServer(device, address=("127.0.0.1", ieb_port))
+    )
 
     yield
 
@@ -135,6 +174,25 @@ async def vfps(ieb_server, monkeypatch):
 
     # Make initialisation faster.
     monkeypatch.setitem(jaeger.config["fps"], "initialise_timeouts", 0.05)
+
+    # The low temperature handler may change the motor speed in the global
+    # configuration. Make sure it is restored after the test.
+    monkeypatch.setitem(
+        jaeger.config["positioner"],
+        "motor_speed",
+        jaeger.config["positioner"]["motor_speed"],
+    )
+
+    # Do not wait for the fixed delays after stopping trajectories, between
+    # trajectory status checks, or for virtual positioners to complete their
+    # moves. Long delays (e.g., the low temperature checks) are not modified.
+    patch_sleep(
+        monkeypatch,
+        "jaeger.fps",
+        "jaeger.commands.trajectory",
+        "jaeger.testing",
+        max_delay=10,
+    )
 
     fps = await VirtualFPS.create(initialise=False)
     fps.pid_lock = True  # type: ignore  # Hack to prevent use of lock.
@@ -204,7 +262,7 @@ def cleanup(database: PeeweeDatabaseConnection):
     _FPS_INSTANCES.clear()
 
     # Truncate the opsdb tables.
-    if database.connected and database.dbname == "sdss5db_jaeger_test":
+    if database.connected and database.dbname == TEST_DATABASE:
         with database.atomic():
             database.execute_sql("TRUNCATE TABLE opsdb_apo.configuration CASCADE;")
 
@@ -214,9 +272,9 @@ def database():
     from sdssdb.peewee.sdss5db import database
 
     if os.environ.get("CI", "False") != "False":
-        database.connect("sdss5db_jaeger_test", host=None, user=None, port=5432)
+        database.connect(TEST_DATABASE, host=None, user=None, port=5432)
     else:
-        database.connect("sdss5db_jaeger_test")
+        database.connect(TEST_DATABASE)
 
     yield database
 
@@ -232,3 +290,53 @@ def mock_fps():
     yield mock
 
     mock.discard()
+
+
+class _ScaledAsyncio:
+    """Proxy for the `asyncio` module in which `asyncio.sleep` is scaled down."""
+
+    def __init__(self, factor: float, max_delay: float | None = None):
+        self._factor = factor
+        self._max_delay = max_delay
+
+    def __getattr__(self, name: str):
+        return getattr(asyncio, name)
+
+    def sleep(self, delay: float, *args, **kwargs):
+        if self._max_delay is None or delay <= self._max_delay:
+            delay *= self._factor
+        return asyncio.sleep(delay, *args, **kwargs)
+
+
+def patch_sleep(
+    monkeypatch: pytest.MonkeyPatch,
+    *modules: str,
+    factor: float = 0.01,
+    max_delay: float | None = None,
+):
+    """Scales down the ``asyncio.sleep`` calls in some modules.
+
+    Replaces the ``asyncio`` module in the namespace of each module (given
+    by its import path) with a proxy in which delays are multiplied by
+    ``factor``. If ``max_delay`` is set, longer delays are not modified. Other
+    modules, and the event loop itself, are not affected.
+
+    """
+
+    for module in modules:
+        imported = importlib.import_module(module)
+        monkeypatch.setattr(imported, "asyncio", _ScaledAsyncio(factor, max_delay))
+
+
+@pytest.fixture()
+def fast_sleep(monkeypatch: pytest.MonkeyPatch):
+    """Returns a function to scale down ``asyncio.sleep`` in some modules.
+
+    For example ``fast_sleep("jaeger.actor.commands.power")``. See `.patch_sleep`.
+
+    """
+
+    def _fast_sleep(*modules: str, **kwargs: Any):
+        patch_sleep(monkeypatch, *modules, **kwargs)
+
+    return _fast_sleep

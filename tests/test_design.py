@@ -129,10 +129,15 @@ async def test_configuration_to_dataframe(
     assert df["flavour"].unique().to_list() == [""]
     assert "bad_col" not in df.columns
 
+    # The configuration_id depends on how many configurations other tests have
+    # written, since the database sequence is not reset.
+    assert configuration_id is not None
     file_path = (
         tmp_path
         / "apo"
-        / "summary_files/000XXX/0000XX"
+        / "summary_files"
+        / f"{int(configuration_id / 1000):03d}XXX"
+        / f"{int(configuration_id / 100):04d}XX"
         / f"confSummary-{configuration_id}.parquet"
     )
     assert file_path.exists()

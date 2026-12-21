@@ -12,6 +12,13 @@ import pytest
 pytestmark = [pytest.mark.usefixtures("vpositioners"), pytest.mark.asyncio]
 
 
+@pytest.fixture(autouse=True)
+def fast_power_sequence(fast_sleep):
+    """Avoids waiting for the power sequence delays."""
+
+    fast_sleep("jaeger.actor.commands.power")
+
+
 async def test_power_on(actor):
     command = await actor.invoke_mock_command("power on")
     assert command.status.did_succeed
