@@ -4,25 +4,20 @@
 
 ### 🚀 New
 
-* [#214](https://github.com/sdss/jaeger/pull/214) Write Parquet versions of the `confSummary` and `confSummaryF` files next to the Yanny files in `sdsscore` (see [sdss/issue-tracking#69](https://github.com/sdss/issue-tracking/issues/69)).
-  * The Parquet files contain the header keywords as columns followed by the `FIBERMAP` columns, use nulls for missing values, and share the same schema for all flavours.
-  * The Parquet files include a `flavour` column, after `configuration_id`, with the suffix of the summary file (`""` for `confSummary`, `"F"` for `confSummaryF`, etc.).
-  * New `scripts/migrate_confsummary_parquet.py` script to migrate existing Parquet `confSummary` files in `sdsscore` to the current schema, written with the layout of the S3 bucket.
-  * New `configuration.summary_files` configuration section with `write_yanny`, `write_parquet`, `use_s3_bucket`, and `s3_staging_dir` options. If `use_s3_bucket` is enabled, the Parquet files are also copied to `s3_staging_dir`, from where a separate process uploads them to the S3 bucket.
-  * New `--write-parquet/--no-write-parquet` flags for `configuration load` and `configuration preload`, which override the configuration file.
+- [#214](https://github.com/sdss/jaeger/pull/214): Write Parquet versions of the `confSummary` and `confSummaryF` files next to the Yanny files in `sdsscore`, with a schema shared by all flavours and nulls for missing values. A new `configuration.summary_files` section and `--write-parquet/--no-write-parquet` flags for `configuration load/preload` control the output, and the Parquet files can be staged for upload to S3. Adds a script to migrate existing Parquet files to the current schema (see [sdss/issue-tracking#69](https://github.com/sdss/issue-tracking/issues/69)).
 
 ### ✨ Improved
 
-* [#214](https://github.com/sdss/jaeger/pull/214) Zero proper motions and parallaxes are now written to the `confSummary` files as `0.0` instead of being treated as missing values (`-999`).
-* Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
-* Do not set chiller temperature if the T3 sensor reports an unrealistic value.
+- [#214](https://github.com/sdss/jaeger/pull/214): Zero proper motions and parallaxes are now written to the `confSummary` files as `0.0` instead of `-999`.
+- Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
+- Do not set chiller temperature if the T3 sensor reports an unrealistic value.
 
 ### ⚙️ Engineering
 
-* Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
-* Fix all `ty` type checking errors.
-* Run `ty` type checking in the lint workflow.
-* Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
+- Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
+- Fix all `ty` type checking errors.
+- Run `ty` type checking in the lint workflow.
+- Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
 
 
 ## 1.11.1 - April 28, 2026
