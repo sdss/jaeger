@@ -1,6 +1,6 @@
 # jaeger
 
-![Versions](https://img.shields.io/badge/python->=3.10-blue)
+![Versions](https://img.shields.io/badge/python->=3.12-blue)
 [![Documentation Status](https://readthedocs.org/projects/sdss-jaeger/badge/?version=latest)](https://sdss-jaeger.readthedocs.io/en/latest/?badge=latest)
 [![Tests Status](https://github.com/sdss/jaeger/workflows/Test/badge.svg)](https://github.com/sdss/jaeger/actions)
 [![codecov](https://codecov.io/gh/sdss/jaeger/branch/main/graph/badge.svg)](https://codecov.io/gh/sdss/jaeger)
@@ -26,6 +26,8 @@ To check out the development version do
 ```console
 git clone https://github.com/sdss/jaeger.git
 ```
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for instructions on setting up a development environment, running the tests, and using Ruff and ty.
 
 jaeger is developed as an [asyncio](https://docs.python.org/3/library/asyncio.html) library and a certain familiarity with asynchronous programming is required. The actor functionality (TCP/IP connection, command parser, inter-actor communication) is built on top of [CLU](https://github.com/sdss/clu).
 

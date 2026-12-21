@@ -12,6 +12,7 @@
 * Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
 * Fix all `ty` type checking errors.
 * Run `ty` type checking in the lint workflow.
+* Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
 
 
 ## 1.11.1 - April 28, 2026
