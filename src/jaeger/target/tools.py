@@ -52,10 +52,12 @@ __all__ = [
     "confSummary_to_dataframe",
     "configuration_to_dataframe",
     "copy_summary_file",
+    "get_confSummaryS_path",
     "get_confSummary_staging_path",
     "get_fibermap_table",
     "get_summary_files_config",
     "get_wok_data",
+    "link_confSummaryS",
     "read_confSummary",
     "stage_confSummary_parquet",
     "write_confSummary_parquet",
@@ -337,6 +339,15 @@ def copy_summary_file(
     with open(new_path, "w") as f:
         f.write(summary_data)
 
+    # If skies were assigned to the original summary file, the S flavour of the
+    # original file is a link to it. Do the same for the new file.
+    link_S = os.path.islink(get_confSummaryS_path(orig_file))
+    if link_S:
+        try:
+            link_confSummaryS(new_path)
+        except Exception as err:
+            log.warning(f"Failed creating the S flavour link for {new_path!s}: {err}")
+
     if write_parquet is None:
         write_parquet = get_summary_files_config().get("write_parquet", True)
 
@@ -347,9 +358,22 @@ def copy_summary_file(
                 confSummary_to_dataframe(header, fibermap, flavour=flavour),
                 new_path.with_suffix(".parquet"),
             )
-            stage_confSummary_parquet(parquet_path, configuration_id1, flavour)
         except Exception as err:
             log.warning(f"Failed writing Parquet summary file: {err}")
+            return
+
+        if link_S:
+            try:
+                link_confSummaryS(parquet_path)
+            except Exception as err:
+                log.warning(
+                    f"Failed creating the S flavour link for {parquet_path!s}: {err}"
+                )
+
+        try:
+            stage_confSummary_parquet(parquet_path, configuration_id1, flavour)
+        except Exception as err:
+            log.warning(f"Failed staging Parquet summary file for S3: {err}")
 
 
 def _read_confSummary_raw(path: str | os.PathLike) -> tuple[dict, numpy.ndarray]:
@@ -419,6 +443,62 @@ def get_summary_files_config() -> dict[str, Any]:
     """Returns the ``configuration.summary_files`` section of the configuration."""
 
     return config["configuration"].get("summary_files", None) or {}
+
+
+def get_confSummaryS_path(path: str | os.PathLike) -> pathlib.Path:
+    """Returns the path of the S flavour of a summary file.
+
+    For example, for ``confSummary-1234.par`` returns ``confSummaryS-1234.par``,
+    and for ``confSummaryF-1234.parquet`` returns ``confSummaryFS-1234.parquet``.
+
+    """
+
+    path = pathlib.Path(path)
+
+    match = re.match(r"^(confSummaryF?)-(.+)$", path.name)
+    if not match:
+        raise ValueError(f"{path.name} is not a confSummary or confSummaryF file.")
+
+    return path.with_name(f"{match.group(1)}S-{match.group(2)}")
+
+
+def link_confSummaryS(path: str | os.PathLike) -> pathlib.Path:
+    """Creates the S flavour of a summary file as a link to the file.
+
+    The ``confSummaryS`` and ``confSummaryFS`` files are versions of the summary
+    files in which the unassigned APOGEE fibres that are valid skies have been
+    assigned a sky carton. When ``jaeger`` assigns those skies when it writes the
+    summary file, the S flavour is a link to the summary file, so that code that
+    uses the S flavour still finds it. The link is relative, and any existing file
+    or link with the same name is replaced.
+
+    Parameters
+    ----------
+    path
+        The path to the ``confSummary`` or ``confSummaryF`` file (Yanny or Parquet).
+
+    Returns
+    -------
+    path
+        The path to the link.
+
+    """
+
+    path = pathlib.Path(path)
+    link_path = get_confSummaryS_path(path)
+
+    # Create the link with a temporary name and rename it so that the replacement
+    # is atomic.
+    tmp_path = link_path.with_name(f".{link_path.name}.tmp")
+    tmp_path.unlink(missing_ok=True)
+
+    try:
+        os.symlink(path.name, tmp_path)
+        os.replace(tmp_path, link_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    return link_path
 
 
 def get_confSummary_staging_path(
