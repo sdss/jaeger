@@ -38,7 +38,10 @@ from jaeger.kaiju import (
 from jaeger.target.schemas import (
     CONFSUMMARY_FIBER_MAP_SCHEMA,
     CONFSUMMARY_HEADER_SCHEMA,
+    CONFSUMMARY_PARQUET_COMPRESSION_LEVEL,
+    CONFSUMMARY_PARQUET_MANTISSA_BITS,
     CONFSUMMARY_PARQUET_NULL_VALUES,
+    CONFSUMMARY_PARQUET_ROUNDED_COLUMNS,
     CONFSUMMARY_PARQUET_SCHEMA,
 )
 
@@ -59,6 +62,8 @@ __all__ = [
     "get_wok_data",
     "link_confSummaryS",
     "read_confSummary",
+    "round_confSummary_dataframe",
+    "round_float_mantissa",
     "stage_confSummary_parquet",
     "write_confSummary_parquet",
 ]
@@ -537,6 +542,70 @@ def get_confSummary_staging_path(
     )
 
 
+def round_float_mantissa(values: polars.Series, bits: int) -> polars.Series:
+    """Rounds the mantissa of a float64 series to a number of bits.
+
+    The explicitly stored mantissa of each value (52 bits) is rounded to the
+    nearest value with ``bits`` significant bits, with the remaining bits set to
+    zero. The relative error introduced is at most ``2**-(bits + 1)``. The values
+    are still float64 but the zeroed bits make them much more compressible. Null,
+    NaN, and infinite values are not modified, and the rounding is idempotent.
+
+    Parameters
+    ----------
+    values
+        The float64 series to round.
+    bits
+        The number of mantissa bits to keep, between 1 and 52.
+
+    Returns
+    -------
+    series
+        The series with the rounded values.
+
+    """
+
+    if values.dtype != polars.Float64:
+        raise ValueError(f"expected a Float64 series, got {values.dtype}.")
+    if bits < 1 or bits > 52:
+        raise ValueError("bits must be between 1 and 52.")
+
+    if bits == 52 or values.len() == 0:
+        return values
+
+    array = values.to_numpy().astype(numpy.float64, copy=True)
+    as_int = array.view(numpy.uint64)
+
+    drop = 52 - bits
+    half = numpy.uint64(1 << (drop - 1))
+    mask = numpy.uint64((2**64 - 1) ^ ((1 << drop) - 1))
+
+    # Rounding half up on the magnitude. A carry into the exponent is the correct
+    # result (the value rounds up to the next power of two).
+    finite = numpy.isfinite(array)
+    as_int[finite] = (as_int[finite] + half) & mask
+
+    rounded = polars.Series(values.name, array, nan_to_null=False)
+
+    return rounded.set(values.is_null(), None)
+
+
+def round_confSummary_dataframe(data: polars.DataFrame) -> polars.DataFrame:
+    """Rounds the mantissa of the confSummary columns to reduce their size.
+
+    Rounds the columns in `.CONFSUMMARY_PARQUET_ROUNDED_COLUMNS` (if present) to
+    `.CONFSUMMARY_PARQUET_MANTISSA_BITS` mantissa bits using `.round_float_mantissa`.
+
+    """
+
+    columns = [col for col in CONFSUMMARY_PARQUET_ROUNDED_COLUMNS if col in data]
+
+    return data.with_columns(
+        round_float_mantissa(data[col], CONFSUMMARY_PARQUET_MANTISSA_BITS)
+        for col in columns
+    )
+
+
 def confSummary_to_dataframe(
     header: Mapping[str, Any],
     fibermap: polars.DataFrame | numpy.ndarray | Table,
@@ -551,7 +620,9 @@ def confSummary_to_dataframe(
     Values that indicate missing data (``-999``, empty strings, etc.) are
     replaced with nulls. A ``flavour`` column with the suffix of the summary
     file (``""`` for ``confSummary``, ``"F"`` for ``confSummaryF``, etc.) is
-    added after ``configuration_id``; it is never null.
+    added after ``configuration_id``; it is never null. The mantissa of the
+    computed coordinate columns is rounded with `.round_confSummary_dataframe`
+    to reduce the size of the files.
 
     Parameters
     ----------
@@ -631,6 +702,7 @@ def confSummary_to_dataframe(
             null_exprs.append(polars.col(column).arr.eval(element))
 
     data = data.with_columns(null_exprs)
+    data = round_confSummary_dataframe(data)
 
     return data.sort(["positionerId", "fiberType"])
 
@@ -643,7 +715,8 @@ def write_confSummary_parquet(
 
     The file is first written to a temporary file in the same directory and then
     moved to its final location, so that processes watching the directory never
-    see a partially written file. Existing files are overwritten.
+    see a partially written file. Existing files are overwritten. The file is
+    compressed with zstd at level `.CONFSUMMARY_PARQUET_COMPRESSION_LEVEL`.
 
     Parameters
     ----------
@@ -665,7 +738,11 @@ def write_confSummary_parquet(
     tmp_path = path.with_name(f".{path.name}.tmp")
 
     try:
-        data.write_parquet(tmp_path)
+        data.write_parquet(
+            tmp_path,
+            compression="zstd",
+            compression_level=CONFSUMMARY_PARQUET_COMPRESSION_LEVEL,
+        )
         os.replace(tmp_path, path)
     finally:
         tmp_path.unlink(missing_ok=True)

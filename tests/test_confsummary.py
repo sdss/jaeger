@@ -13,6 +13,7 @@ import shutil
 
 import numpy
 import polars
+import pyarrow.parquet
 import pytest
 
 import jaeger
@@ -20,6 +21,8 @@ from jaeger.exceptions import JaegerError
 from jaeger.target import Configuration
 from jaeger.target.schemas import (
     CONFSUMMARY_FIBER_MAP_SCHEMA,
+    CONFSUMMARY_PARQUET_MANTISSA_BITS,
+    CONFSUMMARY_PARQUET_ROUNDED_COLUMNS,
     CONFSUMMARY_PARQUET_SCHEMA,
 )
 from jaeger.target.tools import (
@@ -27,6 +30,8 @@ from jaeger.target.tools import (
     confSummary_to_dataframe,
     copy_summary_file,
     get_confSummary_staging_path,
+    round_confSummary_dataframe,
+    round_float_mantissa,
     stage_confSummary_parquet,
     write_confSummary_parquet,
 )
@@ -136,6 +141,111 @@ def test_confSummary_to_dataframe_nulls():
     assert not (mag == -999).any()
 
 
+def _mantissa_low_bits(values: polars.Series, bits: int) -> numpy.ndarray:
+    """Returns the mantissa bits that should be zero after rounding."""
+
+    array = values.drop_nulls().to_numpy().astype(numpy.float64)
+    as_int = array[numpy.isfinite(array)].view(numpy.uint64)
+
+    return as_int & numpy.uint64((1 << (52 - bits)) - 1)
+
+
+@pytest.mark.parametrize("bits", [1, 20, 36, 51])
+def test_round_float_mantissa(bits: int):
+    rng = numpy.random.default_rng(42)
+    values = polars.Series("x", rng.uniform(-400, 400, 1000))
+
+    rounded = round_float_mantissa(values, bits)
+
+    assert rounded.name == "x"
+    assert rounded.dtype == polars.Float64
+    assert (_mantissa_low_bits(rounded, bits) == 0).all()
+
+    # The error is at most half a unit in the last kept bit.
+    rel_error = ((rounded - values) / values).abs()
+    assert rel_error.max() <= 2.0 ** -(bits + 1)  # type: ignore
+
+    # Rounding is idempotent.
+    assert round_float_mantissa(rounded, bits).equals(rounded)
+
+
+def test_round_float_mantissa_special_values():
+    values = polars.Series(
+        "x",
+        [1.1, None, float("nan"), float("inf"), -float("inf"), 0.0, -999.0, 143.1],
+        nan_to_null=False,
+    )
+
+    rounded = round_float_mantissa(values, 36)
+
+    assert rounded.is_null().to_list() == values.is_null().to_list()
+    assert rounded[2] is not None and numpy.isnan(rounded[2])
+    assert rounded[3] == float("inf")
+    assert rounded[4] == -float("inf")
+    assert rounded[5] == 0.0
+    assert rounded[6] == -999.0  # Exactly representable values do not change.
+    assert rounded[0] != 1.1
+    assert rounded[0] == pytest.approx(1.1, rel=2.0**-37)
+
+
+def test_round_float_mantissa_carry():
+    # The largest float64 below 2 rounds up to exactly 2.
+    values = polars.Series("x", [numpy.nextafter(2.0, 0.0)])
+    assert round_float_mantissa(values, 36).to_list() == [2.0]
+
+
+def test_round_float_mantissa_no_change():
+    values = polars.Series("x", [1.1, None])
+    assert round_float_mantissa(values, 52).equals(values)
+
+    empty = polars.Series("x", [], dtype=polars.Float64)
+    assert round_float_mantissa(empty, 36).equals(empty)
+
+
+def test_round_float_mantissa_errors():
+    with pytest.raises(ValueError, match="expected a Float64"):
+        round_float_mantissa(polars.Series("x", [1, 2]), 36)
+
+    for bits in [0, 53]:
+        with pytest.raises(ValueError, match="bits must be"):
+            round_float_mantissa(polars.Series("x", [1.0]), bits)
+
+
+def test_round_confSummary_dataframe():
+    _, fibermap = _read_confSummary_raw(TEST_CONFSUMMARY)
+    raw = polars.DataFrame(fibermap).select(
+        polars.selectors.float() & ~polars.selectors.by_name("mag")
+    )
+
+    rounded = round_confSummary_dataframe(raw)
+
+    for column in raw.columns:
+        if column in CONFSUMMARY_PARQUET_ROUNDED_COLUMNS:
+            assert not rounded[column].equals(raw[column]), column
+            bits = CONFSUMMARY_PARQUET_MANTISSA_BITS
+            assert (_mantissa_low_bits(rounded[column], bits) == 0).all(), column
+            assert numpy.allclose(rounded[column], raw[column], rtol=2.0**-37, atol=0)
+        else:
+            assert rounded[column].equals(raw[column]), column
+
+    # Missing columns are ignored.
+    no_xwok = raw.drop("xwok")
+    assert round_confSummary_dataframe(no_xwok).columns == no_xwok.columns
+
+
+def test_confSummary_to_dataframe_rounded():
+    df = _get_test_dataframe()
+
+    for column in CONFSUMMARY_PARQUET_ROUNDED_COLUMNS:
+        bits = CONFSUMMARY_PARQUET_MANTISSA_BITS
+        assert (_mantissa_low_bits(df[column], bits) == 0).all(), column
+
+    # Columns that are not rounded match the Yanny file exactly.
+    _, yanny_fibermap = _read_confSummary_raw(TEST_CONFSUMMARY)
+    zwok = set(yanny_fibermap["zwok"].tolist()) - {-999.0}
+    assert set(df["zwok"].drop_nulls().to_list()) == zwok
+
+
 def test_confSummary_to_dataframe_unknown_header():
     df = _get_test_dataframe({"bad_keyword": 1})
 
@@ -221,6 +331,9 @@ def test_write_confSummary_parquet(tmp_path: pathlib.Path):
 
     df_read = polars.read_parquet(path)
     assert df_read.equals(df)
+
+    metadata = pyarrow.parquet.ParquetFile(path).metadata
+    assert metadata.row_group(0).column(0).compression == "ZSTD"
 
     # Overwrite.
     write_confSummary_parquet(df.head(10), path)

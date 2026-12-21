@@ -10,6 +10,7 @@
 ### ✨ Improved
 
 - [#214](https://github.com/sdss/jaeger/pull/214): Zero proper motions and parallaxes are now written to the `confSummary` files as `0.0` instead of `-999`.
+- Reduce the size of the Parquet `confSummary` files by about 25% by rounding the mantissa of the computed wok, focal, and sky coordinate columns to 36 bits (relative error below `2**-37`; the columns are still float64) and using a higher zstd compression level. The migration script also applies these changes to existing files.
 - Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
 - Do not set chiller temperature if the T3 sensor reports an unrealistic value.
 

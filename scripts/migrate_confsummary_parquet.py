@@ -18,8 +18,12 @@ the layout of the S3 bucket used by ``sdss-confsummary-s3``::
 The input files are not modified. The migration adds the ``flavour`` column
 (taken from the file name), adds any other missing column as nulls, and sorts
 the columns as in the current schema (header keywords first, then the
-``FIBERMAP`` columns). Files with columns that are not in the current schema
-are not migrated, so that no data is lost silently.
+``FIBERMAP`` columns). It also rounds the mantissa of the computed coordinate
+columns (see `jaeger.target.schemas.CONFSUMMARY_PARQUET_ROUNDED_COLUMNS`) and
+writes the files with the same compression as ``jaeger``, which reduces their
+size by about a quarter. Files with columns that are not in the current schema
+are not migrated, so that no data is lost silently. Migrating a file that has
+already been migrated does not change its data.
 
 Usage::
 
@@ -29,7 +33,6 @@ Usage::
 
 from __future__ import annotations
 
-import os
 import pathlib
 import re
 import sys
@@ -38,6 +41,10 @@ import click
 import polars
 
 from jaeger.target.schemas import CONFSUMMARY_PARQUET_SCHEMA
+from jaeger.target.tools import (
+    round_confSummary_dataframe,
+    write_confSummary_parquet,
+)
 
 
 OBSERVATORIES = ("apo", "lco")
@@ -96,20 +103,9 @@ def migrate_dataframe(
         strict=True,
     )
 
+    data = round_confSummary_dataframe(data)
+
     return data, missing
-
-
-def write_parquet(data: polars.DataFrame, path: pathlib.Path):
-    """Writes a Parquet file atomically."""
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f".{path.name}.tmp")
-
-    try:
-        data.write_parquet(tmp_path)
-        os.replace(tmp_path, path)
-    finally:
-        tmp_path.unlink(missing_ok=True)
 
 
 def migrate_file(
@@ -160,7 +156,7 @@ def migrate_file(
     migrated, missing = migrate_dataframe(data, flavour)
 
     if not dry_run:
-        write_parquet(migrated, output_path)
+        write_confSummary_parquet(migrated, output_path)
 
     return output_path, missing
 

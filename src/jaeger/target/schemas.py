@@ -21,7 +21,10 @@ __all__ = [
     "CONFIGURATION_SCHEMA",
     "CONFSUMMARY_FIBER_MAP_SCHEMA",
     "CONFSUMMARY_HEADER_SCHEMA",
+    "CONFSUMMARY_PARQUET_COMPRESSION_LEVEL",
+    "CONFSUMMARY_PARQUET_MANTISSA_BITS",
     "CONFSUMMARY_PARQUET_NULL_VALUES",
+    "CONFSUMMARY_PARQUET_ROUNDED_COLUMNS",
     "CONFSUMMARY_PARQUET_SCHEMA",
     "FIBRE_DATA_SCHEMA",
     "TARGET_DATA_SCHEMA",
@@ -143,6 +146,33 @@ CONFSUMMARY_PARQUET_NULL_VALUES: dict[str, list[Any]] = {
     "robostrategy_run": ["NA"],
     "fvc_centroid_method": ["?"],
 }
+
+# Float64 columns of the Parquet confSummary files whose mantissa is rounded to
+# CONFSUMMARY_PARQUET_MANTISSA_BITS bits. These are the computed coordinates with
+# a different value for each fibre; their full float64 mantissa barely compresses.
+# The relative error introduced by the rounding is at most 2**-37 (~2e-9 mm in
+# wok and focal coordinates, ~2e-9 deg in sky coordinates). The columns are still
+# float64. Catalogue values and columns with constant or user-set values are not
+# rounded so that they match the Yanny files exactly.
+CONFSUMMARY_PARQUET_ROUNDED_COLUMNS: list[str] = [
+    "xwok",
+    "ywok",
+    "xFocal",
+    "yFocal",
+    "ra",
+    "dec",
+    "ra_observed",
+    "dec_observed",
+    "alt_observed",
+    "az_observed",
+]
+
+# Number of explicitly stored mantissa bits (out of 52) kept in the rounded columns.
+CONFSUMMARY_PARQUET_MANTISSA_BITS: int = 36
+
+# zstd compression level of the Parquet confSummary files. Higher levels do not
+# reduce the size further but are significantly slower.
+CONFSUMMARY_PARQUET_COMPRESSION_LEVEL: int = 19
 
 FIBRE_DATA_SCHEMA: SchemaType = {
     "index": polars.Int32,
