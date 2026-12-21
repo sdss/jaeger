@@ -19,6 +19,7 @@
 - [#217](https://github.com/sdss/jaeger/pull/217):
   - `FPS.save_snapshot()` now passes the FPS instance to `get_snapshot()` instead of relying on `FPS.get_instance()`, which created a new FPS for subclasses such as `VirtualFPS`.
   - `FPS.lock()` failed with an `IndexError` when called without `by` and with `snapshot=True`.
+- [#265](https://github.com/sdss/jaeger/pull/265): `JaegerCAN.create()` now rejects simultaneous `profile` and `interface_type` arguments instead of silently ignoring `interface_type`.
 
 ### ⚙️ Engineering
 
