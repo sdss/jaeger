@@ -232,7 +232,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         if write_to_database and write_summary:
             temperature = await self.get_temperature()
-            new.write_summary(
+            await new.write_summary_async(
                 headers={
                     "cloned_from": new.cloned_from,
                     "temperature": temperature,
@@ -1059,6 +1059,157 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         """
 
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        # Assign the sky carton before writing so that both the Yanny and
+        # Parquet files include it. Failing to assign the skies should not
+        # prevent the configuration from being loaded.
+        skies_assigned: bool = False
+        skies_options = self._get_skies_options(assign_skies)
+        if skies_options is not None:
+            try:
+                n_skies = assign_skies_to_fibermap(fibermap, *skies_options)
+            except Exception as err:
+                self._log_skies_failed(err)
+            else:
+                skies_assigned = True
+                self._log_skies_assigned(n_skies)
+
+        return self._write_summary_files(
+            header,
+            fibermap,
+            skies_assigned=skies_assigned,
+            path=path,
+            flavour=flavour,
+            overwrite=overwrite,
+            write_confSummary_legacy=write_confSummary_legacy,
+            write_yanny=write_yanny,
+            write_parquet=write_parquet,
+            parquet_path=parquet_path,
+            use_s3_bucket=use_s3_bucket,
+        )
+
+    async def write_summary_async(
+        self,
+        path: str | pathlib.Path | None = None,
+        flavour: str = "",
+        overwrite: bool = False,
+        headers: dict | None = None,
+        fibre_data: polars.DataFrame | None = None,
+        write_confSummary_legacy: bool = True,
+        write_yanny: bool | None = None,
+        write_parquet: bool | None = None,
+        parquet_path: str | pathlib.Path | None = None,
+        use_s3_bucket: bool | None = None,
+        assign_skies: bool | None = None,
+    ) -> str | None:
+        """Writes the ``confSummary`` files without blocking the event loop.
+
+        Same as `.write_summary`, but the check of the skies mask, which reads
+        the mask from disk, runs in an executor. Use this method from coroutines
+        that run in the event loop. The parameters are the same as for
+        `.write_summary`.
+
+        """
+
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        skies_assigned: bool = False
+        skies_options = self._get_skies_options(assign_skies)
+        if skies_options is not None:
+            try:
+                n_skies = await run_in_executor(
+                    assign_skies_to_fibermap,
+                    fibermap,
+                    *skies_options,
+                )
+            except Exception as err:
+                self._log_skies_failed(err)
+            else:
+                skies_assigned = True
+                self._log_skies_assigned(n_skies)
+
+        return self._write_summary_files(
+            header,
+            fibermap,
+            skies_assigned=skies_assigned,
+            path=path,
+            flavour=flavour,
+            overwrite=overwrite,
+            write_confSummary_legacy=write_confSummary_legacy,
+            write_yanny=write_yanny,
+            write_parquet=write_parquet,
+            parquet_path=parquet_path,
+            use_s3_bucket=use_s3_bucket,
+        )
+
+    def _get_skies_options(self, assign_skies: bool | None) -> tuple[str, str] | None:
+        """Returns the skies mask and carton, or `None` if skies are not assigned.
+
+        ``assign_skies`` overrides `.assign_skies`, which overrides the value of
+        ``configuration.summary_files.assign_skies``. If the skies should be
+        assigned but the mask is not set, logs a warning and returns `None`.
+
+        """
+
+        summary_files_config = get_summary_files_config()
+
+        if assign_skies is None:
+            if self.assign_skies is not None:
+                assign_skies = self.assign_skies
+            else:
+                assign_skies = summary_files_config.get("assign_skies", False)
+
+        if not assign_skies:
+            return None
+
+        skies_mask = summary_files_config.get("skies_mask", None)
+        if not skies_mask:
+            self._log_skies_failed(JaegerError("The skies mask is not set."))
+            return None
+
+        skies_carton = summary_files_config.get(
+            "skies_carton",
+            "ops_sky_apogee_best_unassigned",
+        )
+
+        return str(skies_mask), str(skies_carton)
+
+    def _log_skies_failed(self, err: Exception):
+        """Logs a failure assigning the skies."""
+
+        self.log(
+            f"Failed assigning skies to unassigned fibres: {err}",
+            level=logging.WARNING,
+        )
+
+    def _log_skies_assigned(self, n_skies: int):
+        """Logs the number of fibres with an assigned sky."""
+
+        self.log(f"Assigned sky carton to {n_skies} unassigned fibres.")
+
+    def _write_summary_files(
+        self,
+        header: dict,
+        fibermap: Table,
+        skies_assigned: bool = False,
+        path: str | pathlib.Path | None = None,
+        flavour: str = "",
+        overwrite: bool = False,
+        write_confSummary_legacy: bool = True,
+        write_yanny: bool | None = None,
+        write_parquet: bool | None = None,
+        parquet_path: str | pathlib.Path | None = None,
+        use_s3_bucket: bool | None = None,
+    ) -> str | None:
+        """Writes the Yanny and Parquet ``confSummary`` files.
+
+        See `.write_summary` for the parameters. ``skies_assigned`` indicates
+        whether the sky carton was assigned to ``fibermap``, in which case the
+        ``confSummary(F)S`` links are created.
+
+        """
+
         summary_files_config = get_summary_files_config()
 
         if write_yanny is None:
@@ -1069,41 +1220,6 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                 write_parquet = self.write_summary_parquet
             else:
                 write_parquet = summary_files_config.get("write_parquet", True)
-
-        if assign_skies is None:
-            if self.assign_skies is not None:
-                assign_skies = self.assign_skies
-            else:
-                assign_skies = summary_files_config.get("assign_skies", False)
-
-        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
-
-        # Assign the sky carton before writing so that both the Yanny and
-        # Parquet files include it. Failing to assign the skies should not
-        # prevent the configuration from being loaded.
-        skies_assigned: bool = False
-        if assign_skies:
-            try:
-                skies_mask = summary_files_config.get("skies_mask", None)
-                if not skies_mask:
-                    raise JaegerError("The skies mask is not set.")
-
-                n_skies = assign_skies_to_fibermap(
-                    fibermap,
-                    skies_mask,
-                    summary_files_config.get(
-                        "skies_carton",
-                        "ops_sky_apogee_best_unassigned",
-                    ),
-                )
-            except Exception as err:
-                self.log(
-                    f"Failed assigning skies to unassigned fibres: {err}",
-                    level=logging.WARNING,
-                )
-            else:
-                skies_assigned = True
-                self.log(f"Assigned sky carton to {n_skies} unassigned fibres.")
 
         assert self.configuration_id is not None
 

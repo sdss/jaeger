@@ -487,7 +487,7 @@ async def load(
 
     if ingest and write_summary:
         temperature = await fps.configuration.get_temperature()
-        fps.configuration.write_summary(
+        await fps.configuration.write_summary_async(
             overwrite=True,
             headers={
                 "cloned_from": fps.configuration.cloned_from or -999,
@@ -935,7 +935,7 @@ async def dither(
     await fps.configuration.get_paths()
 
     fps.configuration.write_to_database()
-    fps.configuration.write_summary(overwrite=True)
+    await fps.configuration.write_summary_async(overwrite=True)
 
     _output_configuration_loaded(command, fps)
 

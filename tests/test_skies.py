@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import shutil
+import threading
 
 from typing import TYPE_CHECKING
 
@@ -455,6 +456,7 @@ def _summary_paths(flavour: str):
     return yanny_path, parquet_path
 
 
+@pytest.mark.parametrize("use_async", [False, True])
 @pytest.mark.parametrize("flavour", ["", "F"])
 @pytest.mark.parametrize(
     "config_value,attribute,argument,expected",
@@ -475,11 +477,18 @@ async def test_write_summary_assign_skies(
     attribute: bool | None,
     argument: bool | None,
     expected: bool,
+    use_async: bool,
 ):
     summary_config["assign_skies"] = config_value
     manual_configuration.assign_skies = attribute
 
-    manual_configuration.write_summary(flavour=flavour, assign_skies=argument)
+    if use_async:
+        await manual_configuration.write_summary_async(
+            flavour=flavour,
+            assign_skies=argument,
+        )
+    else:
+        manual_configuration.write_summary(flavour=flavour, assign_skies=argument)
 
     yanny_path, parquet_path = _summary_paths(flavour)
     assert yanny_path.exists() and parquet_path.exists()
@@ -602,3 +611,73 @@ async def test_write_summary_assign_skies_custom_path(
 
     assert not get_confSummaryS_path(path).exists()
     assert not get_confSummaryS_path(path.with_suffix(".parquet")).exists()
+
+
+async def test_write_summary_async_runs_in_executor(
+    monkeypatch: pytest.MonkeyPatch,
+    manual_configuration: ManualConfiguration,
+    summary_config: dict,
+):
+    threads: list[int] = []
+
+    def assign_skies_wrapper(*args, **kwargs):
+        threads.append(threading.get_ident())
+        return assign_skies(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "jaeger.target.configuration.assign_skies_to_fibermap",
+        assign_skies_wrapper,
+    )
+
+    await manual_configuration.write_summary_async(assign_skies=True)
+
+    # The mask is checked in a thread other than the one running the event loop.
+    assert len(threads) == 1
+    assert threads[0] != threading.get_ident()
+
+    yanny_path, parquet_path = _summary_paths("")
+    assert get_confSummaryS_path(yanny_path).is_symlink()
+    assert get_confSummaryS_path(parquet_path).is_symlink()
+
+    df = polars.read_parquet(parquet_path)
+    assert (df["firstcarton"] == CARTON).any()
+
+
+async def test_write_summary_async_matches_sync(
+    manual_configuration: ManualConfiguration,
+    summary_config: dict,
+    tmp_path: pathlib.Path,
+):
+    sync_path = tmp_path / "sync" / "confSummary-1234.par"
+    async_path = tmp_path / "async" / "confSummary-1234.par"
+
+    headers = {"obstime": "Mon Dec 21 00:00:00 2026", "MJD": 61395}
+
+    manual_configuration.write_summary(sync_path, headers=headers, assign_skies=True)
+    await manual_configuration.write_summary_async(
+        async_path,
+        headers=headers,
+        assign_skies=True,
+    )
+
+    sync_df = polars.read_parquet(sync_path.with_suffix(".parquet"))
+    async_df = polars.read_parquet(async_path.with_suffix(".parquet"))
+
+    assert (sync_df["firstcarton"] == CARTON).any()
+    assert sync_df.equals(async_df)
+
+
+async def test_write_summary_async_assign_skies_fails(
+    manual_configuration: ManualConfiguration,
+    summary_config: dict,
+    tmp_path: pathlib.Path,
+):
+    summary_config["skies_mask"] = str(tmp_path / "missing.parquet")
+
+    await manual_configuration.write_summary_async(assign_skies=True)
+
+    yanny_path, parquet_path = _summary_paths("")
+    assert yanny_path.exists() and parquet_path.exists()
+
+    assert not get_confSummaryS_path(yanny_path).exists()
+    assert not get_confSummaryS_path(parquet_path).exists()
