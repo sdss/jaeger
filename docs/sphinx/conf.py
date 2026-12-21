@@ -6,11 +6,7 @@
 # @Filename: conf.py
 # @License: BSD 3-clause (http://www.opensource.org/licenses/BSD-3-Clause)
 
-# type: ignore
-
 import os
-
-from pkg_resources import parse_version
 
 from jaeger import __version__
 
@@ -60,8 +56,6 @@ author = "José Sánchez-Gallego"
 # |version| and |release|, also used in various other places throughout the
 # built documents.
 
-# The short X.Y version.
-version = parse_version(__version__).base_version
 # The full version, including alpha/beta/rc tags.
 release = __version__
 
