@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from typing import Any
+
 import numpy
 import polars
 import polars._typing
@@ -18,6 +20,9 @@ import polars._typing
 __all__ = [
     "CONFIGURATION_SCHEMA",
     "CONFSUMMARY_FIBER_MAP_SCHEMA",
+    "CONFSUMMARY_HEADER_SCHEMA",
+    "CONFSUMMARY_PARQUET_NULL_VALUES",
+    "CONFSUMMARY_PARQUET_SCHEMA",
     "FIBRE_DATA_SCHEMA",
     "TARGET_DATA_SCHEMA",
 ]
@@ -80,6 +85,62 @@ SchemaType = Mapping[
     polars._typing.ColumnNameOrSelector | polars._typing.PolarsDataType,
     polars._typing.PolarsType,
 ]
+
+# Schema of the confSummary(F) header keywords, in the order in which they are
+# written to the Yanny files. The FVC keywords are only populated in confSummaryF.
+CONFSUMMARY_HEADER_SCHEMA: dict[str, polars.DataType] = {
+    "configuration_id": polars.Int32(),
+    "robostrategy_run": polars.String(),
+    "fps_calibrations_version": polars.String(),
+    "jaeger_version": polars.String(),
+    "coordio_version": polars.String(),
+    "kaiju_version": polars.String(),
+    "design_id": polars.Int32(),
+    "field_id": polars.Int32(),
+    "focal_scale": polars.Float64(),
+    "instruments": polars.String(),
+    "epoch": polars.Float64(),
+    "obstime": polars.String(),
+    "MJD": polars.Int32(),
+    "observatory": polars.String(),
+    "temperature": polars.Float64(),
+    "raCen": polars.Float64(),
+    "decCen": polars.Float64(),
+    "pa": polars.Float64(),
+    "is_dithered": polars.Int32(),
+    "parent_configuration": polars.Int32(),
+    "dither_radius": polars.Float64(),
+    "cloned_from": polars.Int32(),
+    "rotator_angle": polars.Float64(),
+    "fvc_centroid_method": polars.String(),
+    "fvc_rms": polars.Float64(),
+    "fvc_90_perc": polars.Float64(),
+    "fvc_percent_reached": polars.Float64(),
+    "fvc_image_path": polars.String(),
+}
+
+# Schema of the confSummary(F) Parquet files. The FIBERMAP columns (with the
+# same names and types as in the Yanny files) followed by the header keywords as
+# columns. This matches the schema of the confSummaryS(F) Parquet files generated
+# in Utah. confSummary and confSummaryF files share the same schema.
+CONFSUMMARY_PARQUET_SCHEMA: dict[str, polars.DataType] = {
+    **polars.DataFrame(
+        numpy.empty(
+            (0,),
+            dtype=[(name, dtype) for name, dtype, _ in CONFSUMMARY_FIBER_MAP_SCHEMA],
+        )
+    ).schema,
+    **CONFSUMMARY_HEADER_SCHEMA,
+}
+
+# Values that indicate missing data in the confSummary files, in addition to -999
+# for numeric columns and empty strings for string columns. These are replaced
+# with nulls in the Parquet files.
+CONFSUMMARY_PARQUET_NULL_VALUES: dict[str, list[Any]] = {
+    "spectrographId": [-1],
+    "robostrategy_run": ["NA"],
+    "fvc_centroid_method": ["?"],
+}
 
 FIBRE_DATA_SCHEMA: SchemaType = {
     "index": polars.Int32,

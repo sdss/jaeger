@@ -54,7 +54,15 @@ from jaeger.kaiju import (
     warn,
 )
 from jaeger.target.assignment import Assignment, BaseAssignment, ManualAssignment
-from jaeger.target.tools import copy_summary_file, get_fibermap_table, get_wok_data
+from jaeger.target.tools import (
+    confSummary_to_dataframe,
+    copy_summary_file,
+    get_fibermap_table,
+    get_summary_files_config,
+    get_wok_data,
+    stage_confSummary_parquet,
+    write_confSummary_parquet,
+)
 from jaeger.utils import Timer
 from jaeger.utils.database import connect_database
 from jaeger.utils.helpers import run_in_executor
@@ -82,6 +90,15 @@ AssignmentType = TypeVar(
     bound=BaseAssignment,
     covariant=True,
 )
+
+
+def _value_or_missing(value: float | None, missing: float = -999.0) -> float:
+    """Returns ``missing`` if the value is `None` or NaN, otherwise the value."""
+
+    if value is None or numpy.isnan(value):
+        return missing
+
+    return value
 
 
 class BaseConfiguration[AssignmentType: BaseAssignment]:
@@ -114,6 +131,10 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         self.design_id: int | None = None
 
         self.extra_summary_data = {}
+
+        # Whether to write the Parquet confSummary files for this configuration.
+        # If None, uses the value in the configuration file.
+        self.write_summary_parquet: bool | None = None
 
         self.fps = fps
 
@@ -217,6 +238,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                 new.configuration_id,
                 new.design_id,
                 "F",
+                write_parquet=new.write_summary_parquet,
             )
 
         return new
@@ -787,16 +809,27 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         return path
 
-    def write_summary(
+    def get_summary_data(
         self,
-        path: str | pathlib.Path | None = None,
-        flavour: str = "",
-        overwrite: bool = False,
         headers: dict | None = None,
         fibre_data: polars.DataFrame | None = None,
-        write_confSummary_legacy: bool = True,
-    ):
-        """Writes the confSummary file."""
+    ) -> tuple[dict, Table]:
+        """Returns the header and ``FIBERMAP`` table for the ``confSummary`` files.
+
+        Parameters
+        ----------
+        headers
+            A dictionary of header keyword-values that override the default ones.
+        fibre_data
+            The fibre data to use. If `None`, uses the configuration fibre data.
+
+        Returns
+        -------
+        summary_data
+            A tuple with the header dictionary and the ``FIBERMAP`` table,
+            sorted by positioner ID and fibre type.
+
+        """
 
         # TODO: some time may be saved by doing a single DB query and retrieving
         # all the info at once for all the assignments. Need to be careful
@@ -910,9 +943,10 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                     {
                         "racat": target["ra"],
                         "deccat": target["dec"],
-                        "pmra": target["pmra"] or -999.0,
-                        "pmdec": target["pmdec"] or -999.0,
-                        "parallax": target["parallax"] or -999.0,
+                        # Do not use "or" here since zero is a valid value.
+                        "pmra": _value_or_missing(target["pmra"]),
+                        "pmdec": _value_or_missing(target["pmdec"]),
+                        "parallax": _value_or_missing(target["parallax"]),
                         "coord_epoch": target["epoch"] or -999.0,
                         "lambda_design": target["lambda_eff"] or -999.0,
                         "catalogid": target["catalogid"] or -999.0,
@@ -946,16 +980,149 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         fibermap = Table(fibermap)
         fibermap.sort(["positionerId", "fiberType"])
 
+        return header, fibermap
+
+    def write_summary(
+        self,
+        path: str | pathlib.Path | None = None,
+        flavour: str = "",
+        overwrite: bool = False,
+        headers: dict | None = None,
+        fibre_data: polars.DataFrame | None = None,
+        write_confSummary_legacy: bool = True,
+        write_yanny: bool | None = None,
+        write_parquet: bool | None = None,
+        parquet_path: str | pathlib.Path | None = None,
+        use_s3_bucket: bool | None = None,
+    ) -> str | None:
+        """Writes the ``confSummary`` files.
+
+        Parameters
+        ----------
+        path
+            The path where to write the Yanny ``confSummary`` file. If `None`,
+            writes it to the ``$SDSSCORE_DIR`` summary files tree.
+        flavour
+            The flavour of the summary file, e.g., ``""`` for ``confSummary``
+            or ``"F"`` for ``confSummaryF``.
+        overwrite
+            Whether to overwrite an existing Yanny file.
+        headers
+            A dictionary of header keyword-values that override the default ones.
+        fibre_data
+            The fibre data to use. If `None`, uses the configuration fibre data.
+        write_confSummary_legacy
+            Whether to also copy the Yanny file to ``$SDSSCORE_LEGACY_DIR``.
+            Ignored if ``path`` is provided.
+        write_yanny
+            Whether to write the Yanny file. If `None`, uses the value of
+            ``configuration.summary_files.write_yanny`` in the configuration.
+        write_parquet
+            Whether to write the Parquet file. If `None`, uses
+            `.write_summary_parquet` if set, otherwise the value of
+            ``configuration.summary_files.write_parquet`` in the configuration.
+        parquet_path
+            The path where to write the Parquet file. If `None`, the Parquet file
+            is written next to the Yanny file with extension ``.parquet``.
+        use_s3_bucket
+            Whether to copy the Parquet file to the S3 staging directory
+            (``configuration.summary_files.s3_staging_dir``), from where a
+            separate process uploads it to the S3 bucket. If `None`, uses the
+            value of ``configuration.summary_files.use_s3_bucket``. Files are
+            never staged if ``path`` or ``parquet_path`` are provided.
+
+        Returns
+        -------
+        path
+            The path to the Yanny file, or the path to the Parquet file if
+            only that one was written. `None` if no file was written.
+
+        """
+
+        summary_files_config = get_summary_files_config()
+
+        if write_yanny is None:
+            write_yanny = summary_files_config.get("write_yanny", True)
+
+        if write_parquet is None:
+            if self.write_summary_parquet is not None:
+                write_parquet = self.write_summary_parquet
+            else:
+                write_parquet = summary_files_config.get("write_parquet", True)
+
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        assert self.configuration_id is not None
+
+        custom_path = path is not None
+
         if path is None:
             path = self._get_summary_file_path(
                 self.configuration_id,
                 self.assignment.observatory,
                 flavour,
             )
-        else:
-            write_confSummary_legacy = False  # Do not write test file if path is custom
 
         path = os.path.expandvars(os.path.expanduser(str(path)))
+
+        # Only stage files written to the default location in $SDSSCORE_DIR.
+        stage_parquet = not custom_path and parquet_path is None
+
+        if custom_path:
+            write_confSummary_legacy = False  # Do not write test file if path is custom
+
+        if parquet_path is None:
+            parquet_path = pathlib.Path(path).with_suffix(".parquet")
+
+        written_path: str | None = None
+
+        if write_yanny:
+            self._write_summary_yanny(
+                path,
+                header,
+                fibermap,
+                flavour=flavour,
+                overwrite=overwrite,
+                write_confSummary_legacy=write_confSummary_legacy,
+            )
+            written_path = path
+
+        if write_parquet:
+            # Failing to write the Parquet file should not prevent the
+            # configuration from being loaded.
+            try:
+                summary_df = confSummary_to_dataframe(header, fibermap)
+                write_confSummary_parquet(summary_df, parquet_path)
+
+                written_path = written_path or str(parquet_path)
+            except Exception as err:
+                warn(f"Failed writing Parquet summary file: {err}")
+            else:
+                if stage_parquet:
+                    try:
+                        stage_confSummary_parquet(
+                            parquet_path,
+                            self.configuration_id,
+                            flavour=flavour,
+                            use_s3_bucket=use_s3_bucket,
+                        )
+                    except Exception as err:
+                        warn(f"Failed staging Parquet summary file for S3: {err}")
+
+        return written_path
+
+    def _write_summary_yanny(
+        self,
+        path: str,
+        header: dict,
+        fibermap: Table,
+        flavour: str = "",
+        overwrite: bool = False,
+        write_confSummary_legacy: bool = True,
+    ):
+        """Writes the Yanny ``confSummary`` file."""
+
+        assert self.configuration_id is not None
 
         if os.path.exists(path):
             if overwrite:
@@ -987,8 +1154,6 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             )
             os.makedirs(os.path.dirname(legacy_path), exist_ok=True)
             shutil.copyfile(path, legacy_path)
-
-        return path
 
 
 class Configuration(BaseConfiguration[Assignment]):

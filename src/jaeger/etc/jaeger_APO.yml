@@ -101,6 +101,11 @@ configuration:
     max_replacements: 2
     categories: ['science']
     minimum_priority: [6000, 3000, 0]
+  summary_files:
+    write_yanny: true
+    write_parquet: true
+    use_s3_bucket: false
+    s3_staging_dir: /data/staging/confsummary
 
 fvc:
   config: etc/fvc.yaml
