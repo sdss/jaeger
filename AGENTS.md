@@ -61,8 +61,9 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
   - `### 💥 Breaking changes` for breaking changes.
   - `### ⚙️ Engineering` for behind-the-scenes changes that do not affect the user (packaging, linting, build system, etc.)
 - Changes to the currently untagged version go under `## Next release`.
-- When opening a PR for a change, the change must be preceded by a link to the PR in the format `* [#<PR-number>](https://github.com/sdss/jaeger/pull/<PR-number>) <text describing the change>`.
-- If a PR has multiple changes in the same subsection, list the PR once, followed by a nested list with one sub-item per change, instead of repeating the PR for each change.
+- When opening a PR for a change, the change must be preceded by a link to the PR in the format `- [#<PR-number>](https://github.com/sdss/jaeger/pull/<PR-number>): <text describing the change>`. Use full links, not bare `#<PR-number>` references, so that they also work outside GitHub (for example, in the published documentation or a local copy). If a change comes from several PRs, link all of them, separated by commas.
+- If a PR has multiple changes in the same subsection, list the PR once, as `- [#<PR-number>](https://github.com/sdss/jaeger/pull/<PR-number>):`, followed by a nested list with one sub-item per change, instead of repeating the PR for each change.
+- When a change streams from a PR, only include a short paragraph with the main changes, do not include a very long description summarizing the PR.
 - Keep items with PR numbers on top and ordered by PR.
 - Always keep the Markdown files properly formatted and linted.
 - Always refer to the product as `jaeger`. If not using the code backlashes, style as jaeger instead of Jaeger.

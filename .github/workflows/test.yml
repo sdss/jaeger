@@ -72,14 +72,7 @@ jobs:
       - name: Install Q3C
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-server-dev-18 libreadline8 libreadline-dev
-          wget https://github.com/segasai/q3c/archive/refs/tags/v2.0.2.tar.gz
-          tar xvf v2.0.2.tar.gz
-          cd q3c-2.0.2
-          make
-          sudo make install
-        env:
-          PGSERVICE: ${{ steps.postgres.outputs.service-name }}
+          sudo apt-get install -y postgresql-18-q3c
 
       - name: Create database
         run: |
