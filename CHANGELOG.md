@@ -7,6 +7,10 @@
 * Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
 * Do not set chiller temperature if the T3 sensor reports an unrealistic value.
 
+### ⚙️ Engineering
+
+* Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
+
 
 ## 1.11.1 - April 28, 2026
 

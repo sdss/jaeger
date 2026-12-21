@@ -32,7 +32,6 @@ Documentation = "https://sdss-jaeger.readthedocs.io/en/latest/"
 
 [project.scripts]
 jaeger = "jaeger.__main__:jaeger"
-robotcalib = "jaeger.scripts.robotcalib:robotcalib"
 
 [dependency-groups]
 dev = [
