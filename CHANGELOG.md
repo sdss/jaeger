@@ -7,6 +7,7 @@
 * [#214](https://github.com/sdss/jaeger/pull/214) Write Parquet versions of the `confSummary` and `confSummaryF` files next to the Yanny files in `sdsscore` (see [sdss/issue-tracking#69](https://github.com/sdss/issue-tracking/issues/69)).
   * The Parquet files contain the header keywords as columns followed by the `FIBERMAP` columns, use nulls for missing values, and share the same schema for all flavours.
   * The Parquet files include a `flavour` column, after `configuration_id`, with the suffix of the summary file (`""` for `confSummary`, `"F"` for `confSummaryF`, etc.).
+  * New `scripts/migrate_confsummary_parquet.py` script to migrate existing Parquet `confSummary` files in `sdsscore` to the current schema, written with the layout of the S3 bucket.
   * New `configuration.summary_files` configuration section with `write_yanny`, `write_parquet`, `use_s3_bucket`, and `s3_staging_dir` options. If `use_s3_bucket` is enabled, the Parquet files are also copied to `s3_staging_dir`, from where a separate process uploads them to the S3 bucket.
   * New `--write-parquet/--no-write-parquet` flags for `configuration load` and `configuration preload`, which override the configuration file.
 
