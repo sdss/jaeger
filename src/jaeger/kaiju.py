@@ -367,11 +367,9 @@ def get_path_pair(
         pathDelay=path_delay,
     )
 
-    return (
-        to_destination,
-        from_destination,
-        robot_grid.didFail,
-        deadlocks,
+    return cast(
+        PathPairReturnType,
+        (to_destination, from_destination, robot_grid.didFail, deadlocks),
     )
 
 

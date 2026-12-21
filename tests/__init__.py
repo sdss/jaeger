@@ -8,7 +8,9 @@
 
 import pytest
 
-from fps_calibrations import __version__ as fps_calibrations_version
+from fps_calibrations import (  # ty: ignore[import-not-found]
+    __version__ as fps_calibrations_version,
+)
 from sdssdb.peewee.sdss5db import database
 
 

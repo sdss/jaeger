@@ -10,6 +10,8 @@
 import pathlib
 from collections.abc import Sequence
 
+from typing import Any
+
 import numpy
 import polars
 import pytest
@@ -33,7 +35,7 @@ def get_data_from_proc_fimg(path: pathlib.Path):
     fd_fits = hdul["FIBERDATA"].data
     fd = polars.DataFrame({col: fd_fits[col].tolist() for col in fd_fits.names})
 
-    schema = {}
+    schema: dict[Any, Any] = {}
     for col in fd.columns:
         if col in FIBRE_DATA_SCHEMA:
             schema[col] = FIBRE_DATA_SCHEMA[col]

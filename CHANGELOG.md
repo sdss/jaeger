@@ -10,6 +10,7 @@
 ### ⚙️ Engineering
 
 * Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
+* Fix all `ty` type checking errors.
 
 
 ## 1.11.1 - April 28, 2026

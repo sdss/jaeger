@@ -72,7 +72,7 @@ async def reset_offsets(
     if not hasattr(calibration, "positionerTableFile"):
         raise RuntimeError("Calibration file for the positionerTable cannot be found.")
 
-    positioner_file = calibration.positionerTableFile
+    positioner_file = str(calibration.positionerTableFile)
     positioner_table_pandas = calibration.positionerTable.reset_index()
     positioner_table_orig = calibration.positionerTable.copy()
 

@@ -28,7 +28,7 @@ async def version(command, fps):
     command.info(coordio_version=coordio_version)
 
     try:
-        from fps_calibrations import get_version
+        from fps_calibrations import get_version  # ty: ignore[import-not-found]
 
         command.info(fps_calibrations_version=get_version())
     except ImportError:
