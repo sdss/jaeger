@@ -106,6 +106,9 @@ configuration:
     write_parquet: true
     use_s3_bucket: false
     s3_staging_dir: /data/staging/confsummary
+    assign_skies: false
+    skies_mask: null
+    skies_carton: ops_sky_apogee_best_unassigned
 
 fvc:
   config: etc/fvc.yaml

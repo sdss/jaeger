@@ -54,12 +54,15 @@ from jaeger.kaiju import (
     warn,
 )
 from jaeger.target.assignment import Assignment, BaseAssignment, ManualAssignment
+from jaeger.target.skies import assign_skies as assign_skies_to_fibermap
 from jaeger.target.tools import (
     confSummary_to_dataframe,
     copy_summary_file,
+    get_confSummaryS_path,
     get_fibermap_table,
     get_summary_files_config,
     get_wok_data,
+    link_confSummaryS,
     stage_confSummary_parquet,
     write_confSummary_parquet,
 )
@@ -135,6 +138,11 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         # Whether to write the Parquet confSummary files for this configuration.
         # If None, uses the value in the configuration file.
         self.write_summary_parquet: bool | None = None
+
+        # Whether to assign a sky carton to the unassigned APOGEE fibres that are
+        # valid skies when writing the summary files. If None, uses the value in
+        # the configuration file.
+        self.assign_skies: bool | None = None
 
         self.fps = fps
 
@@ -224,7 +232,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         if write_to_database and write_summary:
             temperature = await self.get_temperature()
-            new.write_summary(
+            await new.write_summary_async(
                 headers={
                     "cloned_from": new.cloned_from,
                     "temperature": temperature,
@@ -994,6 +1002,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         write_parquet: bool | None = None,
         parquet_path: str | pathlib.Path | None = None,
         use_s3_bucket: bool | None = None,
+        assign_skies: bool | None = None,
     ) -> str | None:
         """Writes the ``confSummary`` files.
 
@@ -1030,12 +1039,174 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             separate process uploads it to the S3 bucket. If `None`, uses the
             value of ``configuration.summary_files.use_s3_bucket``. Files are
             never staged if ``path`` or ``parquet_path`` are provided.
+        assign_skies
+            Whether to assign the sky carton
+            (``configuration.summary_files.skies_carton``) to the unassigned APOGEE
+            fibres whose positions are valid skies in the skies mask
+            (``configuration.summary_files.skies_mask``). If `None`, uses
+            `.assign_skies` if set, otherwise the value of
+            ``configuration.summary_files.assign_skies``. If the skies are
+            assigned, the ``confSummaryS`` (or ``confSummaryFS``) files are created
+            in ``$SDSSCORE_DIR`` as links to the summary files, unless ``path`` or
+            ``parquet_path`` are provided. If assigning the skies fails, the
+            summary files are written without them and the links are not created.
 
         Returns
         -------
         path
             The path to the Yanny file, or the path to the Parquet file if
             only that one was written. `None` if no file was written.
+
+        """
+
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        # Assign the sky carton before writing so that both the Yanny and
+        # Parquet files include it. Failing to assign the skies should not
+        # prevent the configuration from being loaded.
+        skies_assigned: bool = False
+        skies_options = self._get_skies_options(assign_skies)
+        if skies_options is not None:
+            try:
+                n_skies = assign_skies_to_fibermap(fibermap, *skies_options)
+            except Exception as err:
+                self._log_skies_failed(err)
+            else:
+                skies_assigned = True
+                self._log_skies_assigned(n_skies)
+
+        return self._write_summary_files(
+            header,
+            fibermap,
+            skies_assigned=skies_assigned,
+            path=path,
+            flavour=flavour,
+            overwrite=overwrite,
+            write_confSummary_legacy=write_confSummary_legacy,
+            write_yanny=write_yanny,
+            write_parquet=write_parquet,
+            parquet_path=parquet_path,
+            use_s3_bucket=use_s3_bucket,
+        )
+
+    async def write_summary_async(
+        self,
+        path: str | pathlib.Path | None = None,
+        flavour: str = "",
+        overwrite: bool = False,
+        headers: dict | None = None,
+        fibre_data: polars.DataFrame | None = None,
+        write_confSummary_legacy: bool = True,
+        write_yanny: bool | None = None,
+        write_parquet: bool | None = None,
+        parquet_path: str | pathlib.Path | None = None,
+        use_s3_bucket: bool | None = None,
+        assign_skies: bool | None = None,
+    ) -> str | None:
+        """Writes the ``confSummary`` files without blocking the event loop.
+
+        Same as `.write_summary`, but the check of the skies mask, which reads
+        the mask from disk, runs in an executor. Use this method from coroutines
+        that run in the event loop. The parameters are the same as for
+        `.write_summary`.
+
+        """
+
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        skies_assigned: bool = False
+        skies_options = self._get_skies_options(assign_skies)
+        if skies_options is not None:
+            try:
+                n_skies = await run_in_executor(
+                    assign_skies_to_fibermap,
+                    fibermap,
+                    *skies_options,
+                )
+            except Exception as err:
+                self._log_skies_failed(err)
+            else:
+                skies_assigned = True
+                self._log_skies_assigned(n_skies)
+
+        return self._write_summary_files(
+            header,
+            fibermap,
+            skies_assigned=skies_assigned,
+            path=path,
+            flavour=flavour,
+            overwrite=overwrite,
+            write_confSummary_legacy=write_confSummary_legacy,
+            write_yanny=write_yanny,
+            write_parquet=write_parquet,
+            parquet_path=parquet_path,
+            use_s3_bucket=use_s3_bucket,
+        )
+
+    def _get_skies_options(self, assign_skies: bool | None) -> tuple[str, str] | None:
+        """Returns the skies mask and carton, or `None` if skies are not assigned.
+
+        ``assign_skies`` overrides `.assign_skies`, which overrides the value of
+        ``configuration.summary_files.assign_skies``. If the skies should be
+        assigned but the mask is not set, logs a warning and returns `None`.
+
+        """
+
+        summary_files_config = get_summary_files_config()
+
+        if assign_skies is None:
+            if self.assign_skies is not None:
+                assign_skies = self.assign_skies
+            else:
+                assign_skies = summary_files_config.get("assign_skies", False)
+
+        if not assign_skies:
+            return None
+
+        skies_mask = summary_files_config.get("skies_mask", None)
+        if not skies_mask:
+            self._log_skies_failed(JaegerError("The skies mask is not set."))
+            return None
+
+        skies_carton = summary_files_config.get(
+            "skies_carton",
+            "ops_sky_apogee_best_unassigned",
+        )
+
+        return str(skies_mask), str(skies_carton)
+
+    def _log_skies_failed(self, err: Exception):
+        """Logs a failure assigning the skies."""
+
+        self.log(
+            f"Failed assigning skies to unassigned fibres: {err}",
+            level=logging.WARNING,
+        )
+
+    def _log_skies_assigned(self, n_skies: int):
+        """Logs the number of fibres with an assigned sky."""
+
+        self.log(f"Assigned sky carton to {n_skies} unassigned fibres.")
+
+    def _write_summary_files(
+        self,
+        header: dict,
+        fibermap: Table,
+        skies_assigned: bool = False,
+        path: str | pathlib.Path | None = None,
+        flavour: str = "",
+        overwrite: bool = False,
+        write_confSummary_legacy: bool = True,
+        write_yanny: bool | None = None,
+        write_parquet: bool | None = None,
+        parquet_path: str | pathlib.Path | None = None,
+        use_s3_bucket: bool | None = None,
+    ) -> str | None:
+        """Writes the Yanny and Parquet ``confSummary`` files.
+
+        See `.write_summary` for the parameters. ``skies_assigned`` indicates
+        whether the sky carton was assigned to ``fibermap``, in which case the
+        ``confSummary(F)S`` links are created.
 
         """
 
@@ -1050,8 +1221,6 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             else:
                 write_parquet = summary_files_config.get("write_parquet", True)
 
-        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
-
         assert self.configuration_id is not None
 
         custom_path = path is not None
@@ -1065,8 +1234,11 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         path = os.path.expandvars(os.path.expanduser(str(path)))
 
-        # Only stage files written to the default location in $SDSSCORE_DIR.
+        # Only stage files and create the confSummaryS links for files written
+        # to the default location in $SDSSCORE_DIR.
         stage_parquet = not custom_path and parquet_path is None
+        update_S = not custom_path and parquet_path is None
+        link_S = skies_assigned and update_S
 
         if custom_path:
             write_confSummary_legacy = False  # Do not write test file if path is custom
@@ -1087,6 +1259,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             )
             written_path = path
 
+            if update_S:
+                self._update_summary_S_link(path, link_S)
+
         if write_parquet:
             # Failing to write the Parquet file should not prevent the
             # configuration from being loaded.
@@ -1102,6 +1277,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             except Exception as err:
                 warn(f"Failed writing Parquet summary file: {err}")
             else:
+                if update_S:
+                    self._update_summary_S_link(parquet_path, link_S)
+
                 if stage_parquet:
                     try:
                         stage_confSummary_parquet(
@@ -1114,6 +1292,24 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                         warn(f"Failed staging Parquet summary file for S3: {err}")
 
         return written_path
+
+    def _update_summary_S_link(self, path: str | pathlib.Path, link: bool):
+        """Creates or removes the ``confSummary(F)S`` link to a summary file.
+
+        If ``link`` is `False`, removes an existing link (but not a regular file),
+        since the summary file it points to no longer has the skies assigned.
+
+        """
+
+        try:
+            if link:
+                link_confSummaryS(path)
+            else:
+                path_S = get_confSummaryS_path(path)
+                if path_S.is_symlink():
+                    path_S.unlink()
+        except Exception as err:
+            warn(f"Failed updating the S flavour link for {path!s}: {err}")
 
     def _write_summary_yanny(
         self,

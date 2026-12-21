@@ -5,6 +5,7 @@
 ### 🚀 New
 
 - [#214](https://github.com/sdss/jaeger/pull/214): Write Parquet versions of the `confSummary` and `confSummaryF` files next to the Yanny files in `sdsscore`, with a schema shared by all flavours and nulls for missing values. A new `configuration.summary_files` section and `--write-parquet/--no-write-parquet` flags for `configuration load/preload` control the output, and the Parquet files can be staged for upload to S3. Adds a script to migrate existing Parquet files to the current schema (see [sdss/issue-tracking#69](https://github.com/sdss/issue-tracking/issues/69)).
+- [#216](https://github.com/sdss/jaeger/pull/216): Optionally assign a sky carton to the unassigned APOGEE fibres that are valid skies when writing the `confSummary` and `confSummaryF` files, using a HEALPix mask from `sdss-skies` instead of the database, and create the `confSummaryS` and `confSummaryFS` files in `sdsscore` as links to them. Controlled by new `assign_skies`, `skies_mask`, and `skies_carton` options in `configuration.summary_files` and `--assign-skies/--no-assign-skies` flags for `configuration load/preload`. Adds `cdshealpix` as a dependency (see [sdss/issue-tracking#72](https://github.com/sdss/issue-tracking/issues/72)).
 
 ### ✨ Improved
 
