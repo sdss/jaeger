@@ -67,6 +67,10 @@ cd ../opsdb_apo
 psql sdss5db_jaeger_test < opsdb_apo.sql
 ```
 
+To use a different database (for example, to run several test sessions at the same time without them interfering with each other, since the tests truncate some of the `opsdb` tables), copy it with `createdb -T sdss5db_jaeger_test <new-name>` and set the `JAEGER_TEST_DATABASE` environment variable to the new name.
+
+Tests should be fast. The `vfps` fixture scales down the short fixed delays in `jaeger.fps`, `jaeger.commands.trajectory`, and `jaeger.testing`, and the `fast_sleep` fixture can do the same for other modules (for example `fast_sleep("jaeger.actor.commands.power")`). Mock hardware, long waits, and process-pool work (`kaiju` path planning, snapshots) unless that is what the test is about.
+
 The scripts in `tests/hardware/` are meant to be run manually against real hardware and are not part of the test suite.
 
 ## Linting and formatting
@@ -102,6 +106,6 @@ uv run nox -s docs-live
 ## Contributing changes
 
 - Work in a branch and open a pull request against `main`.
-- Add or update tests for any change in runtime behaviour.
+- Add or update tests for any change in runtime behaviour, aiming for full coverage of the new or changed code.
 - Make sure the tests, Ruff, and ty pass before requesting a review.
 - Add an entry to `CHANGELOG.md` under `## Next release`, in the appropriate subsection and with a link to the pull request.

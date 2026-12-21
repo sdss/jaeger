@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from . import check_database
+from . import TEST_DATABASE, check_database
 
 
 if TYPE_CHECKING:
@@ -21,4 +21,4 @@ def test_database(database: PeeweeDatabaseConnection):
     check_database()
 
     assert database.connected
-    assert database.dbname == "sdss5db_jaeger_test"
+    assert database.dbname == TEST_DATABASE

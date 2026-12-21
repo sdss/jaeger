@@ -26,6 +26,7 @@ __all__ = ["MockFPS", "VirtualFPS", "VirtualPositioner"]
 
 
 TIME_STEP = config["positioner"]["time_step"]
+MOTOR_STEPS = config["positioner"]["motor_steps"]
 SAFE_BETA = [165, 179]
 
 
@@ -148,6 +149,12 @@ class VirtualPositioner(StatusMixIn):
 
         self.number_trajectories = 1
 
+        # Trajectory simulation. Number of expected alpha and beta points,
+        # the points received, and the task that simulates the move.
+        self._trajectory_n_points: tuple[int, int] = (0, 0)
+        self._trajectory_points: list[tuple[float, float]] = []
+        self._trajectory_task: asyncio.Task | None = None
+
         self.bus = bus
 
         StatusMixIn.__init__(
@@ -231,6 +238,36 @@ class VirtualPositioner(StatusMixIn):
         elif command_id == CommandID.SEND_FIRMWARE_DATA:
             asyncio.create_task(self.process_firmware_data(uid, msg.data))
 
+        elif command_id == CommandID.SEND_NEW_TRAJECTORY:
+            n_alpha = utils.bytes_to_int(msg.data[0:4])
+            n_beta = utils.bytes_to_int(msg.data[4:8])
+            self._trajectory_n_points = (n_alpha, n_beta)
+            self._trajectory_points = []
+            self.reply(command_id, uid)
+
+        elif command_id == CommandID.SEND_TRAJECTORY_DATA:
+            steps = utils.bytes_to_int(msg.data[0:4], "i4")
+            time_steps = utils.bytes_to_int(msg.data[4:8], "i4")
+            angle = steps / MOTOR_STEPS * 360.0
+
+            if angle < 0 or angle > 360:
+                self.reply(command_id, uid, ResponseCode.VALUE_OUT_OF_RANGE)
+                return
+
+            self._trajectory_points.append((angle, time_steps * TIME_STEP))
+            self.reply(command_id, uid)
+
+        elif command_id == CommandID.START_TRAJECTORY:
+            self.start_trajectory()
+            self.reply(command_id, uid)
+
+        elif command_id in [
+            CommandID.STOP_TRAJECTORY,
+            CommandID.SEND_TRAJECTORY_ABORT,
+        ]:
+            self.stop_trajectory()
+            self.reply(command_id, uid)
+
         else:
             # Should be a valid command or CommandID(command_id) would
             # have failed. Just return OK.
@@ -312,11 +349,13 @@ class VirtualPositioner(StatusMixIn):
         alpha_move, beta_move = command.decode(data)  # type: ignore
 
         if command_id == CommandID.GO_TO_RELATIVE_POSITION:
-            alpha_move += self.position[0]
-            beta_move += self.position[0]
-
-        target_alpha = self.position[0] + alpha_move
-        target_beta = self.position[1] + beta_move
+            target_alpha = self.position[0] + alpha_move
+            target_beta = self.position[1] + beta_move
+        else:
+            target_alpha = alpha_move
+            target_beta = beta_move
+            alpha_move = target_alpha - self.position[0]
+            beta_move = target_beta - self.position[1]
 
         if (
             target_alpha < 0
@@ -331,14 +370,14 @@ class VirtualPositioner(StatusMixIn):
             alpha_move_time = 0.0
         else:
             alpha_move_time = int(
-                utils.get_goto_move_time(alpha_move, self.speed[0]) / TIME_STEP
+                utils.get_goto_move_time(abs(alpha_move), self.speed[0]) / TIME_STEP
             )
 
         if beta_move == 0.0:
             beta_move_time = 0.0
         else:
             beta_move_time = int(
-                utils.get_goto_move_time(beta_move, self.speed[1]) / TIME_STEP
+                utils.get_goto_move_time(abs(beta_move), self.speed[1]) / TIME_STEP
             )
 
         self.reply(
@@ -361,9 +400,75 @@ class VirtualPositioner(StatusMixIn):
             | PositionerStatus.TRAJECTORY_BETA_RECEIVED
         )
 
-        await asyncio.sleep(max(alpha_move * TIME_STEP, beta_move_time * TIME_STEP))
+        await asyncio.sleep(
+            max(alpha_move_time * TIME_STEP, beta_move_time * TIME_STEP)
+        )
 
         self.position = (target_alpha, target_beta)
+
+        self.status |= (
+            PositionerStatus.DISPLACEMENT_COMPLETED
+            | PositionerStatus.DISPLACEMENT_COMPLETED_ALPHA
+            | PositionerStatus.DISPLACEMENT_COMPLETED_BETA
+        )
+
+    def start_trajectory(self):
+        """Starts a trajectory, if one has been fully received.
+
+        The positioner does not follow the trajectory point by point. Instead
+        it stays in its initial position for the duration of the trajectory
+        and then moves to the final point of each arm.
+
+        """
+
+        n_alpha, n_beta = self._trajectory_n_points
+        points = self._trajectory_points
+
+        if n_alpha == 0 or n_beta == 0 or len(points) != n_alpha + n_beta:
+            return
+
+        alpha_points = points[:n_alpha]
+        beta_points = points[n_alpha:]
+
+        move_time = max(alpha_points[-1][1], beta_points[-1][1])
+        end_position = (alpha_points[-1][0], beta_points[-1][0])
+
+        self._trajectory_n_points = (0, 0)
+        self._trajectory_points = []
+
+        self.status &= ~(
+            PositionerStatus.DISPLACEMENT_COMPLETED
+            | PositionerStatus.DISPLACEMENT_COMPLETED_ALPHA
+            | PositionerStatus.DISPLACEMENT_COMPLETED_BETA
+        )
+
+        self._trajectory_task = asyncio.create_task(
+            self._move_trajectory(move_time, end_position)
+        )
+
+    async def _move_trajectory(self, move_time: float, end_position: tuple):
+        """Simulates the trajectory move."""
+
+        await asyncio.sleep(move_time)
+
+        self.position = end_position
+        self._set_displacement_completed()
+
+        self._trajectory_task = None
+
+    def stop_trajectory(self):
+        """Stops an ongoing trajectory and discards any received trajectory data."""
+
+        self._trajectory_n_points = (0, 0)
+        self._trajectory_points = []
+
+        if self._trajectory_task is not None:
+            self._trajectory_task.cancel()
+            self._trajectory_task = None
+            self._set_displacement_completed()
+
+    def _set_displacement_completed(self):
+        """Marks the displacement as completed."""
 
         self.status |= (
             PositionerStatus.DISPLACEMENT_COMPLETED

@@ -6,6 +6,8 @@
 # @Filename: __init__.py
 # @License: BSD 3-clause (http://www.opensource.org/licenses/BSD-3-Clause)
 
+import os
+
 import pytest
 
 from fps_calibrations import (  # ty: ignore[import-not-found]
@@ -16,6 +18,10 @@ from sdssdb.peewee.sdss5db import database
 
 FPS_CALIBRATIONS_VERSION = "2024.04.01"
 
+# The name of the test database. Can be overridden to run several test sessions
+# concurrently against different copies of the database.
+TEST_DATABASE = os.environ.get("JAEGER_TEST_DATABASE", "sdss5db_jaeger_test")
+
 
 def check_database():
     """Checks the database connection and skips a test if not connected."""
@@ -23,7 +29,7 @@ def check_database():
     if not database.connected:
         pytest.skip("Database not available.")
 
-    if database.dbname != "sdss5db_jaeger_test":
+    if database.dbname != TEST_DATABASE:
         pytest.skip("Not connected to the test database.")
 
 

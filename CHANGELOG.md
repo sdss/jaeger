@@ -14,8 +14,18 @@
 - Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
 - Do not set chiller temperature if the T3 sensor reports an unrealistic value.
 
+### 🔧 Fixed
+
+- [#217](https://github.com/sdss/jaeger/pull/217):
+  - `FPS.save_snapshot()` now passes the FPS instance to `get_snapshot()` instead of relying on `FPS.get_instance()`, which created a new FPS for subclasses such as `VirtualFPS`.
+  - `FPS.lock()` failed with an `IndexError` when called without `by` and with `snapshot=True`.
+
 ### ⚙️ Engineering
 
+- [#217](https://github.com/sdss/jaeger/pull/217):
+  - Increase test coverage of the library and actor commands. Re-enable the tests that were marked as expected failures, except the FVC processing test, which is blocked by an incompatibility between `coordio` and the current `numpy`. Known bugs found while writing the tests are marked with strict `xfail` tests.
+  - `VirtualPositioner` now simulates trajectories, and absolute and relative goto moves are computed correctly.
+  - Speed up the test suite by scaling down fixed delays in the virtual FPS and the actor power commands, and allow running several test sessions concurrently (free port for the mock IEB, `JAEGER_TEST_DATABASE` to select the test database, and files written to a temporary directory).
 - Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
 - Fix all `ty` type checking errors.
 - Run `ty` type checking in the lint workflow.

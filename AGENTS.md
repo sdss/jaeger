@@ -36,6 +36,8 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Keep the code compatible with both observatories (APO and LCO). Site-specific values belong in the configuration files, not in the code.
 - Avoid unrelated refactors or broad cleanup in the same patch.
 - Add or update tests for any bug fix or feature change that affects runtime behaviour. Use the virtual CAN interface and the test fixtures in `tests/conftest.py` instead of real hardware.
+- New and changed code should aim for full test coverage. This is not a blocking requirement (some code paths depend on hardware and are hard to exercise), but uncovered lines in a change should be the exception, and the overall coverage of the package should not decrease.
+- Keep tests fast. Mock long waits, hardware, and process-pool work (for example `kaiju` planning or snapshots) unless that is what the test is about.
 - Match the surrounding style and naming conventions of the file being edited.
 - Use `jaeger.log` (or `jaeger.can_log` for CAN traffic) for messages from the library. In actor commands, report to the user through the command (`command.info()`, `command.warning()`, `command.fail()`, etc.) and the actor keywords.
 - Do not block the event loop. Run blocking or CPU-heavy work (for example `kaiju` path planning or image processing) in an executor.
@@ -44,7 +46,6 @@ Keep changes small, correct, and consistent with the existing architecture. Pref
 - Unless explicitly asked, commit the changes directly to main, but do not commit and push in one action, since the user may change their mind and want to open a PR with the just committed changes.
 - Try to follow the 72/80 rule for commit messages. It's OK to go a bit over 72 (but ideally no more than 80 characters) if necessary for clarity.
 - Keep PR titles reasonably short (ideally no more than 60 characters but more if needed for clarity).
-- When working on several branches in Claude Code in VSCode, use `git worktree` instead of `git checkout/git` switch in the main working tree. Never change the branch of the checkout open in the editor.
 
 ### Git & GitHub Workflow
 
