@@ -2,18 +2,23 @@
 
 ## Next release
 
+### 🚀 New
+
+- [#214](https://github.com/sdss/jaeger/pull/214): Write Parquet versions of the `confSummary` and `confSummaryF` files next to the Yanny files in `sdsscore`, with a schema shared by all flavours and nulls for missing values. A new `configuration.summary_files` section and `--write-parquet/--no-write-parquet` flags for `configuration load/preload` control the output, and the Parquet files can be staged for upload to S3. Adds a script to migrate existing Parquet files to the current schema (see [sdss/issue-tracking#69](https://github.com/sdss/issue-tracking/issues/69)).
+
 ### ✨ Improved
 
-* Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
-* Do not set chiller temperature if the T3 sensor reports an unrealistic value.
+- [#214](https://github.com/sdss/jaeger/pull/214): Zero proper motions and parallaxes are now written to the `confSummary` files as `0.0` instead of `-999`.
+- Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
+- Do not set chiller temperature if the T3 sensor reports an unrealistic value.
 
 ### ⚙️ Engineering
 
-* Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
-* Fix all `ty` type checking errors.
-* Run `ty` type checking in the lint workflow.
-* Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
-* Install Q3C from the `postgresql-18-q3c` package in the test workflow instead of building it from source.
+- Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
+- Fix all `ty` type checking errors.
+- Run `ty` type checking in the lint workflow.
+- Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
+- Install Q3C from the `postgresql-18-q3c` package in the test workflow instead of building it from source.
 
 
 ## 1.11.1 - April 28, 2026

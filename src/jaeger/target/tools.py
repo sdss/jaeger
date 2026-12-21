@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import shutil
 from collections.abc import Mapping
 from functools import cache
 
@@ -18,17 +19,15 @@ from typing import TYPE_CHECKING, Any
 
 import numpy
 import polars
-from astropy.time import Time
+import polars.selectors
+from astropy.table import Table
 
-from coordio import __version__ as coordio_version
 from coordio.defaults import calibration
-from kaiju import __version__ as kaiju_version
 from sdssdb.peewee.sdss5db import database
 from sdsstools import yanny
 from sdsstools.time import get_sjd
 
 import jaeger.target
-from jaeger import __version__ as jaeger_version
 from jaeger import config, log
 from jaeger.exceptions import JaegerError
 from jaeger.kaiju import (
@@ -36,7 +35,12 @@ from jaeger.kaiju import (
     get_path_pair_in_executor,
     get_robot_grid,
 )
-from jaeger.target.schemas import CONFIGURATION_SCHEMA, CONFSUMMARY_FIBER_MAP_SCHEMA
+from jaeger.target.schemas import (
+    CONFSUMMARY_FIBER_MAP_SCHEMA,
+    CONFSUMMARY_HEADER_SCHEMA,
+    CONFSUMMARY_PARQUET_NULL_VALUES,
+    CONFSUMMARY_PARQUET_SCHEMA,
+)
 
 
 if TYPE_CHECKING:
@@ -45,10 +49,16 @@ if TYPE_CHECKING:
 
 
 __all__ = [
+    "confSummary_to_dataframe",
+    "configuration_to_dataframe",
     "copy_summary_file",
+    "get_confSummary_staging_path",
     "get_fibermap_table",
+    "get_summary_files_config",
     "get_wok_data",
     "read_confSummary",
+    "stage_confSummary_parquet",
+    "write_confSummary_parquet",
 ]
 
 
@@ -268,8 +278,16 @@ def copy_summary_file(
     configuration_id1: int,
     design_id1: int | None = None,
     flavour: str = "",
+    write_parquet: bool | None = None,
 ):
-    """Copies a summary file optionally modifying its design_id."""
+    """Copies a summary file optionally modifying its design_id.
+
+    If ``write_parquet`` is `True` (or `None` and
+    ``configuration.summary_files.write_parquet`` is `True`), a Parquet version of
+    the new summary file is written next to it and, if the S3 bucket option is
+    enabled, copied to the S3 staging directory.
+
+    """
 
     orig_file = jaeger.target.Configuration._get_summary_file_path(
         configuration_id0,
@@ -318,6 +336,30 @@ def copy_summary_file(
 
     with open(new_path, "w") as f:
         f.write(summary_data)
+
+    if write_parquet is None:
+        write_parquet = get_summary_files_config().get("write_parquet", True)
+
+    if write_parquet:
+        try:
+            header, fibermap = _read_confSummary_raw(new_path)
+            parquet_path = write_confSummary_parquet(
+                confSummary_to_dataframe(header, fibermap, flavour=flavour),
+                new_path.with_suffix(".parquet"),
+            )
+            stage_confSummary_parquet(parquet_path, configuration_id1, flavour)
+        except Exception as err:
+            log.warning(f"Failed writing Parquet summary file: {err}")
+
+
+def _read_confSummary_raw(path: str | os.PathLike) -> tuple[dict, numpy.ndarray]:
+    """Reads a Yanny summary file without converting the header values."""
+
+    y = yanny(str(path))
+    header = dict(y)
+    fibermap = header.pop("FIBERMAP")
+
+    return header, fibermap
 
 
 def read_confSummary(
@@ -373,30 +415,264 @@ def get_fibermap_table(length: int) -> tuple[numpy.ndarray, dict]:
     return (fibermap, default)
 
 
+def get_summary_files_config() -> dict[str, Any]:
+    """Returns the ``configuration.summary_files`` section of the configuration."""
+
+    return config["configuration"].get("summary_files", None) or {}
+
+
+def get_confSummary_staging_path(
+    configuration_id: int,
+    flavour: str = "",
+    staging_dir: str | os.PathLike | None = None,
+) -> pathlib.Path:
+    """Returns the path to a Parquet ``confSummary`` file in the S3 staging directory.
+
+    Parquet files are stored flat in the staging directory (i.e., not in the
+    hundred/thousands directory tree used for the Yanny files). A separate
+    process uploads the files in the staging directory to the S3 bucket.
+
+    Parameters
+    ----------
+    configuration_id
+        The configuration ID.
+    flavour
+        The flavour of the summary file, e.g., ``""`` or ``"F"``.
+    staging_dir
+        The staging directory. If `None`, uses the value of
+        ``configuration.summary_files.s3_staging_dir``.
+
+    """
+
+    if staging_dir is None:
+        staging_dir = get_summary_files_config().get("s3_staging_dir", None)
+
+    if not staging_dir:
+        raise JaegerError("The S3 staging directory is not set.")
+
+    staging_dir = os.path.expandvars(os.path.expanduser(str(staging_dir)))
+
+    return (
+        pathlib.Path(staging_dir) / f"confSummary{flavour}-{configuration_id}.parquet"
+    )
+
+
+def confSummary_to_dataframe(
+    header: Mapping[str, Any],
+    fibermap: polars.DataFrame | numpy.ndarray | Table,
+    flavour: str = "",
+) -> polars.DataFrame:
+    """Creates a data frame for the Parquet ``confSummary`` files.
+
+    The data frame contains the header keywords as columns followed by the
+    ``FIBERMAP`` columns, and its schema is `.CONFSUMMARY_PARQUET_SCHEMA`. The same
+    schema is used for all flavours of the summary files; header keywords that
+    are not present (e.g., the FVC keywords in ``confSummary``) are set to null.
+    Values that indicate missing data (``-999``, empty strings, etc.) are
+    replaced with nulls. A ``flavour`` column with the suffix of the summary
+    file (``""`` for ``confSummary``, ``"F"`` for ``confSummaryF``, etc.) is
+    added after ``configuration_id``; it is never null.
+
+    Parameters
+    ----------
+    header
+        The header keyword-values of the summary file.
+    fibermap
+        The ``FIBERMAP`` table of the summary file.
+    flavour
+        The flavour of the summary file: ``""``, ``"F"``, ``"S"``, or ``"FS"``.
+
+    Returns
+    -------
+    dataframe
+        The data frame with the summary file data.
+
+    """
+
+    if isinstance(fibermap, Table):
+        fibermap = fibermap.as_array()
+    if isinstance(fibermap, numpy.ndarray):
+        fibermap = polars.DataFrame(fibermap)
+
+    data = fibermap.with_columns(polars.selectors.binary().cast(polars.String()))
+
+    # The flavour is not a keyword in the Yanny files but it is part of the
+    # Parquet header schema.
+    header = {**header, "flavour": flavour}
+
+    unknown_keys = [key for key in header if key not in CONFSUMMARY_HEADER_SCHEMA]
+    if len(unknown_keys) > 0:
+        log.warning(
+            "The following header keywords are not part of the Parquet "
+            f"confSummary schema and will be ignored: {unknown_keys}"
+        )
+
+    header_columns: list[polars.Expr] = []
+    for key, dtype in CONFSUMMARY_HEADER_SCHEMA.items():
+        value = header.get(key, None)
+        if isinstance(value, bytes):
+            value = value.decode()
+        if isinstance(value, numpy.generic):
+            value = value.item()
+        header_columns.append(polars.lit(value).cast(dtype).alias(key))
+
+    data = data.with_columns(header_columns)
+
+    # Add missing FIBERMAP columns (e.g., from old summary files) as nulls.
+    missing = [col for col in CONFSUMMARY_PARQUET_SCHEMA if col not in data.columns]
+    if len(missing) > 0:
+        log.warning(f"Missing confSummary columns will be set to null: {missing}")
+        data = data.with_columns(polars.lit(None).alias(col) for col in missing)
+
+    # Enforce the schema and column order.
+    data = data.select(list(CONFSUMMARY_PARQUET_SCHEMA)).cast(
+        CONFSUMMARY_PARQUET_SCHEMA  # type: ignore
+    )
+
+    # Replace values that indicate missing data with nulls.
+    null_exprs: list[polars.Expr] = []
+    for column, dtype in CONFSUMMARY_PARQUET_SCHEMA.items():
+        if column == "flavour":
+            # The flavour of a normal confSummary is an empty string, not a null.
+            continue
+
+        extra_values = CONFSUMMARY_PARQUET_NULL_VALUES.get(column, [])
+
+        if dtype.is_numeric():
+            expr = polars.col(column)
+            if dtype.is_float():
+                expr = expr.fill_nan(None)
+            null_exprs.append(expr.replace([-999, *extra_values], None))
+        elif dtype == polars.String:
+            expr = polars.col(column).replace(["", *extra_values], None)
+            null_exprs.append(expr)
+        elif isinstance(dtype, polars.Array) and dtype.inner.is_float():
+            element = polars.element().fill_nan(None).replace(-999, None)
+            null_exprs.append(polars.col(column).arr.eval(element))
+
+    data = data.with_columns(null_exprs)
+
+    return data.sort(["positionerId", "fiberType"])
+
+
+def write_confSummary_parquet(
+    data: polars.DataFrame,
+    path: str | os.PathLike,
+) -> pathlib.Path:
+    """Writes a Parquet ``confSummary`` file.
+
+    The file is first written to a temporary file in the same directory and then
+    moved to its final location, so that processes watching the directory never
+    see a partially written file. Existing files are overwritten.
+
+    Parameters
+    ----------
+    data
+        The data frame to write, usually the output of `.confSummary_to_dataframe`.
+    path
+        The path where to write the file.
+
+    Returns
+    -------
+    path
+        The path to the written file.
+
+    """
+
+    path = pathlib.Path(os.path.expandvars(os.path.expanduser(str(path))))
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f".{path.name}.tmp")
+
+    try:
+        data.write_parquet(tmp_path)
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    return path
+
+
+def stage_confSummary_parquet(
+    path: str | os.PathLike,
+    configuration_id: int,
+    flavour: str = "",
+    use_s3_bucket: bool | None = None,
+) -> pathlib.Path | None:
+    """Copies a Parquet ``confSummary`` file to the S3 staging directory.
+
+    The file is copied with the same atomic write strategy as
+    `.write_confSummary_parquet`. Existing files are overwritten.
+
+    Parameters
+    ----------
+    path
+        The path to the Parquet file to stage.
+    configuration_id
+        The configuration ID.
+    flavour
+        The flavour of the summary file, e.g., ``""`` or ``"F"``.
+    use_s3_bucket
+        Whether to stage the file. If `None`, uses the value of
+        ``configuration.summary_files.use_s3_bucket``. If `False`, does nothing.
+
+    Returns
+    -------
+    path
+        The path to the staged file, or `None` if the file was not staged.
+
+    """
+
+    if use_s3_bucket is None:
+        use_s3_bucket = get_summary_files_config().get("use_s3_bucket", False)
+
+    if not use_s3_bucket:
+        return None
+
+    staging_path = get_confSummary_staging_path(configuration_id, flavour)
+    staging_path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = staging_path.with_name(f".{staging_path.name}.tmp")
+
+    try:
+        shutil.copyfile(path, tmp_path)
+        os.replace(tmp_path, staging_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    return staging_path
+
+
 def configuration_to_dataframe(
     configuration: BaseConfiguration,
+    flavour: str = "",
+    headers: dict[str, Any] | None = None,
+    fibre_data: polars.DataFrame | None = None,
     write: bool = False,
     write_path: pathlib.Path | os.PathLike | None = None,
-    other: Mapping[str, Any] = {},
-):
-    """Creates a dataframe using the configuration fibre data and targeting info.
+) -> polars.DataFrame:
+    """Creates a Parquet ``confSummary`` data frame from a configuration.
 
-    The schema is similar to the ``confSummaryF`` but the header keyword-values are
-    stored as columns and missing data is treated as nulls.
+    See `.confSummary_to_dataframe` for details on the schema.
 
     Parameters
     ----------
     configuration
         The `.BaseConfiguration` or subclass instance.
+    flavour
+        The flavour of the summary file, e.g., ``""`` or ``"F"``. Used for the
+        ``flavour`` column and to determine the default ``write_path``.
+    headers
+        A dictionary of header keyword-values that override the default ones.
+    fibre_data
+        The fibre data to use. If `None`, uses the configuration fibre data.
     write
         Whether to write the dataframe as a Parquet file. If ``write_path`` is
-        provided, that path will be used; otherwise it will be written
-        to the same path as the ``confSummary`` file in ``$SDSSCORE_TEST``
-        with filename ``configuration-<CONFIGURATION_ID>.parquet``.
+        provided, that path will be used; otherwise it will be written next to
+        the Yanny summary file in ``$SDSSCORE_DIR``. The file is not staged
+        for upload to the S3 bucket.
     write_path
         The path where to write the dataframe.
-    other
-        A column-to-value mapping that will override the computed values.
 
     Returns
     -------
@@ -405,123 +681,26 @@ def configuration_to_dataframe(
 
     """
 
-    # Start with the fibre_data DF.
-    data = configuration.fibre_data.clone()
-
-    # Create an empty DF with the additional columns and concat it.
-    extra_cols = [str(col) for col in CONFIGURATION_SCHEMA if col not in data.columns]
-    extra = polars.DataFrame(
-        None,
-        schema={col: CONFIGURATION_SCHEMA[col] for col in extra_cols},
+    header, fibermap = configuration.get_summary_data(
+        headers=headers,
+        fibre_data=fibre_data,
     )
 
-    data = polars.concat([data, extra], how="diagonal")
-
-    now = Time.now()
-
-    site = configuration.assignment.site
-    epoch = site.time.jd if site.time else None
-
-    observatory = configuration.assignment.observatory.upper()
-    MJD = get_sjd(observatory)
-
-    configuration_id = configuration.configuration_id
-
-    # Add scalar values.
-    data = data.with_columns(
-        configuration_id=configuration_id,
-        fps_calibrations_version=polars.lit(calibration.fps_calibs_version),
-        jaeger_version=polars.lit(jaeger_version),
-        coordio_version=polars.lit(coordio_version),
-        kaiju_version=polars.lit(kaiju_version),
-        design_id=configuration.design_id,
-        focal_scale=configuration.assignment.scale or 0.999882,
-        instruments=polars.lit(["BOSS", "APOGEE"], dtype=polars.List(polars.String)),
-        configuration_epoch=polars.lit(epoch, dtype=polars.Float32),
-        obstime=now.jd,
-        MJD=MJD,
-        observatory=polars.lit(observatory),
-        is_dithered=False,
-    )
-
-    # Design related fields.
-    if configuration.design:
-        design = configuration.design
-        data = data.with_columns(
-            robostategy_run=polars.lit(design.field.rs_run),
-            field_if=design.field.field_id,
-            ra_cen=design.field.racen,
-            dec_cen=design.field.deccen,
-            pa=design.field.position_angle,
-        )
-
-        # Additional target information.
-        target_data = configuration.design.get_target_data_dict()
-
-        # Iterate over each target and update the relevant columns.
-        for irow, row in enumerate(data.iter_rows(named=True)):
-            hole_id = row["hole_id"]
-            assigned = row["assigned"]
-
-            if not assigned or hole_id not in target_data:
-                continue
-
-            target = target_data[hole_id]
-
-            data[irow, "lambda_design"] = target["lambda_eff"]
-            data[irow, "carton_to_target_pk"] = target["carton_to_target_pk"]
-            data[irow, "cadence"] = target["cadence"]
-            data[irow, "firstcarton"] = target["carton"]
-            data[irow, "program"] = target["program"]
-            data[irow, "category"] = target["category"]
-
-            data[irow, "too"] = target["is_too"]
-            data[irow, "too_id"] = target["too_id"]
-            data[irow, "too_program"] = target["too_program"]
-
-            data[irow, "sloan_g_mag"] = target["g"]
-            data[irow, "sloan_r_mag"] = target["r"]
-            data[irow, "sloan_i_mag"] = target["i"]
-            data[irow, "sloan_z_mag"] = target["z"]
-            data[irow, "gaia_bp_mag"] = target["bp"]
-            data[irow, "gaia_rp_mag"] = target["rp"]
-            data[irow, "gaia_g_mag"] = target["gaia_g"]
-            data[irow, "tmass_h_mag"] = target["h"]
-            data[irow, "optical_prov"] = target["optical_prov"]
-
-    # Add other values.
-    for col, value in other.items():
-        if col not in data.columns:
-            continue
-        data = data.with_columns(polars.lit(value).alias(col))
-
-    # Nullify NaNs.
-    data = data.fill_nan(None)
-
-    # Recast and reorder.
-    data = (
-        data.cast(CONFIGURATION_SCHEMA)
-        .select(list(CONFIGURATION_SCHEMA))
-        .sort(["positioner_id", "fibre_type"])
-    )
+    data = confSummary_to_dataframe(header, fibermap, flavour=flavour)
 
     if write:
         if write_path is None:
-            if configuration_id is None:
+            if configuration.configuration_id is None:
                 raise ValueError("The configuration does not have a configuration_id.")
 
             summary_path = configuration._get_summary_file_path(
-                configuration_id,
-                observatory,
-                "",
-                legacy=False,
+                configuration.configuration_id,
+                configuration.assignment.observatory,
+                flavour,
             )
-            summary_dir = pathlib.Path(summary_path).parent
-            write_path = summary_dir / f"configuration-{configuration_id}.parquet"
+            write_path = pathlib.Path(summary_path).with_suffix(".parquet")
 
-        write_path = pathlib.Path(write_path)
-        write_path.parent.mkdir(parents=True, exist_ok=True)
-        data.write_parquet(write_path)
+        write_confSummary_parquet(data, write_path)
 
     return data
 

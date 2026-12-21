@@ -19,6 +19,7 @@ from sdsstools import yanny
 
 import jaeger
 from jaeger.target.design import Design
+from jaeger.target.schemas import CONFSUMMARY_PARQUET_SCHEMA
 from jaeger.target.tools import configuration_to_dataframe
 from jaeger.testing import MockFPS
 
@@ -112,25 +113,189 @@ async def test_configuration_to_dataframe(
     configuration_id = design.configuration.configuration_id
 
     monkeypatch.setenv("SDSSCORE_DIR", str(tmp_path))
-    monkeypatch.setenv("SDSSCORE_TEST_DIR", str(tmp_path))
 
     df = configuration_to_dataframe(
         design.configuration,
+        headers={"temperature": 10.0, "bad_col": 0.0},
         write=True,
-        other={"temperature": 10.0, "bad_col": 0.0},
     )
 
     assert isinstance(df, polars.DataFrame)
     assert df.height == 1500
+    assert df.schema == polars.Schema(CONFSUMMARY_PARQUET_SCHEMA)
     assert df[0, "temperature"] == 10
+    assert df[0, "configuration_id"] == configuration_id
+    assert df[0, "design_id"] == 21637
+    assert df["flavour"].unique().to_list() == [""]
+    assert "bad_col" not in df.columns
 
     file_path = (
         tmp_path
         / "apo"
         / "summary_files/000XXX/0000XX"
-        / f"configuration-{configuration_id}.parquet"
+        / f"confSummary-{configuration_id}.parquet"
     )
     assert file_path.exists()
+
+
+async def test_write_summary_parquet(tmp_path: pathlib.Path):
+    check_database()
+
+    design = Design(21636, epoch=2460427)
+    design.configuration.write_to_database()
+
+    # Set a zero proper motion and parallax to check that they are not
+    # treated as missing values.
+    assigned_hole_ids = design.configuration.fibre_data.filter(polars.col.assigned)[
+        "hole_id"
+    ]
+    zero_hole_id = assigned_hole_ids[0]
+
+    design.target_data = design.target_data.with_columns(
+        [
+            polars.when(polars.col.hole_id == zero_hole_id)
+            .then(0.0)
+            .otherwise(polars.col(column))
+            .cast(polars.Float32)
+            .alias(column)
+            for column in ["pmra", "pmdec", "parallax"]
+        ]
+    )
+
+    confSummary_path = tmp_path / "confSummary.par"
+    design.configuration.write_summary(confSummary_path)
+
+    # With a custom path the Parquet file is written next to the Yanny file.
+    parquet_path = tmp_path / "confSummary.parquet"
+    assert confSummary_path.exists()
+    assert parquet_path.exists()
+
+    df = polars.read_parquet(parquet_path)
+    assert df.schema == polars.Schema(CONFSUMMARY_PARQUET_SCHEMA)
+
+    # Compare with the Yanny file.
+    yanny_data = yanny(str(confSummary_path))
+    fibermap = yanny_data["FIBERMAP"]
+    fibermap.sort(order=["positionerId", "fiberType"])
+
+    numpy.testing.assert_array_equal(df["positionerId"], fibermap["positionerId"])
+    for column in ["alpha", "beta", "xFocal", "yFocal", "ra", "dec"]:
+        numpy.testing.assert_allclose(
+            df[column].fill_null(-999.0),
+            fibermap[column],
+        )
+
+    assigned = fibermap["assigned"] == 1
+    numpy.testing.assert_array_equal(
+        df.filter(polars.col.assigned == 1)["catalogid"],
+        fibermap["catalogid"][assigned],
+    )
+
+    # Missing values are nulls.
+    assert df.filter(polars.col.assigned == 0)["catalogid"].is_null().all()
+    assert df["cloned_from"].is_null().all()
+    assert df["rotator_angle"].is_null().all()
+
+    assert df[0, "epoch"] == float(yanny_data["epoch"])
+    assert df[0, "design_id"] == 21636
+
+    # Zero proper motion and parallax are kept in both files.
+    zero_mask = (fibermap["holeId"] == zero_hole_id) & (fibermap["assigned"] == 1)
+    zero_fibermap = fibermap[zero_mask]
+    zero_df = df.filter(polars.col.holeId == zero_hole_id, polars.col.assigned == 1)
+    assert len(zero_fibermap) == 1 and zero_df.height == 1
+    for column in ["pmra", "pmdec", "parallax"]:
+        assert (zero_fibermap[column] == 0.0).all()
+        assert (zero_df[column] == 0.0).all()
+
+
+@pytest.mark.parametrize(
+    "write_yanny,write_parquet,attribute,use_s3_bucket",
+    [
+        (True, True, None, False),
+        (True, True, None, True),
+        (True, False, None, True),
+        (False, True, None, True),
+        (True, True, False, True),
+        (True, False, True, False),
+    ],
+)
+async def test_write_summary_options(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    write_yanny: bool,
+    write_parquet: bool,
+    attribute: bool | None,
+    use_s3_bucket: bool,
+):
+    check_database()
+
+    monkeypatch.setenv("SDSSCORE_DIR", str(tmp_path / "sdsscore"))
+    monkeypatch.delenv("SDSSCORE_LEGACY_DIR", raising=False)
+
+    staging_dir = tmp_path / "staging"
+    monkeypatch.setitem(
+        jaeger.config["configuration"],
+        "summary_files",
+        {
+            "write_yanny": write_yanny,
+            "write_parquet": write_parquet,
+            "use_s3_bucket": use_s3_bucket,
+            "s3_staging_dir": str(staging_dir),
+        },
+    )
+
+    design = Design(21637)
+    design.configuration.write_to_database()
+    design.configuration.write_summary_parquet = attribute
+
+    configuration_id = design.configuration.configuration_id
+    assert configuration_id is not None
+
+    design.configuration.write_summary(flavour="F", headers={"rotator_angle": 1.5})
+
+    yanny_path = pathlib.Path(
+        design.configuration._get_summary_file_path(configuration_id, "APO", "F")
+    )
+    parquet_path = yanny_path.with_suffix(".parquet")
+    staged_path = staging_dir / f"confSummaryF-{configuration_id}.parquet"
+
+    # The configuration attribute overrides the configuration file.
+    parquet_expected = write_parquet if attribute is None else attribute
+
+    assert yanny_path.exists() is write_yanny
+    assert parquet_path.exists() is parquet_expected
+    assert staged_path.exists() is (parquet_expected and use_s3_bucket)
+
+    if parquet_expected:
+        df = polars.read_parquet(parquet_path)
+        assert df.schema == polars.Schema(CONFSUMMARY_PARQUET_SCHEMA)
+        assert df[0, "rotator_angle"] == 1.5
+        assert df["flavour"].unique().to_list() == ["F"]
+
+    if parquet_expected and use_s3_bucket:
+        assert staged_path.read_bytes() == parquet_path.read_bytes()
+
+
+async def test_write_summary_custom_path_not_staged(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+):
+    check_database()
+
+    staging_dir = tmp_path / "staging"
+    monkeypatch.setitem(
+        jaeger.config["configuration"],
+        "summary_files",
+        {"use_s3_bucket": True, "s3_staging_dir": str(staging_dir)},
+    )
+
+    design = Design(21637)
+    design.configuration.write_to_database()
+    design.configuration.write_summary(tmp_path / "confSummary.par")
+
+    assert (tmp_path / "confSummary.parquet").exists()
+    assert not staging_dir.exists()
 
 
 async def test_design_too_replacement(

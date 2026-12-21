@@ -118,6 +118,9 @@ async def _load_design(
             write_to_database=False,
         )
 
+        # Do not inherit the summary file options from the cloned configuration.
+        configuration.write_summary_parquet = None
+
     else:
         default_scale = config["configuration"].get("default_focal_scale", 1.0)
         use_guider_scale = config["configuration"].get("use_guider_scale", True)
@@ -306,6 +309,12 @@ def configuration():
     "Ignored if --no-ingest.",
 )
 @click.option(
+    "--write-parquet/--no-write-parquet",
+    default=None,
+    help="Whether to write the Parquet summary files for the configuration. "
+    "Overrides the value in the configuration file.",
+)
+@click.option(
     "--execute/--no-execute",
     default=False,
     help="Send and start the from_destination trajectory.",
@@ -364,6 +373,7 @@ async def load(
     boss_wavelength: float | None = None,
     ingest: bool = False,
     write_summary: bool = False,
+    write_parquet: bool | None = None,
     execute: bool = False,
     reissue: bool = False,
     scale: float | None = None,
@@ -439,6 +449,9 @@ async def load(
 
     fps.configuration.set_command(command)
 
+    if write_parquet is not None:
+        fps.configuration.write_summary_parquet = write_parquet
+
     if (
         not fps.configuration.is_cloned
         and generate_paths
@@ -476,6 +489,7 @@ async def load(
                 fps.configuration.configuration_id,
                 fps.configuration.design_id,
                 "F",
+                write_parquet=fps.configuration.write_summary_parquet,
             )
 
     # Reset cherno offsets
@@ -637,6 +651,12 @@ async def clone(command: Command[JaegerActor], fps: FPS):
     help="Clears the preloaded configuration.",
 )
 @click.option(
+    "--write-parquet/--no-write-parquet",
+    default=None,
+    help="Whether to write the Parquet summary files for the configuration. "
+    "Overrides the value in the configuration file.",
+)
+@click.option(
     "--safety-factor",
     type=float,
     help="Safety factor to pass to the offset calculation function.",
@@ -662,6 +682,7 @@ async def preload(
     no_clone: bool = False,
     make_active: bool = True,
     clear: bool = False,
+    write_parquet: bool | None = None,
     safety_factor: float | None = None,
     offset_min_skybrightness: float | None = None,
 ):
@@ -704,6 +725,8 @@ async def preload(
             "Preloaded configuration does not have design ID. This should never happen."
         )
     else:
+        if write_parquet is not None:
+            configuration.write_summary_parquet = write_parquet
         fps._preloaded_configuration = configuration
 
     command.info(
