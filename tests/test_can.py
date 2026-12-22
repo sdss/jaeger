@@ -271,14 +271,8 @@ async def test_create_no_default_profile(monkeypatch):
         await JaegerCAN.create()
 
 
-@pytest.mark.xfail(
-    reason="JaegerCAN.create() documents that profile and interface_type are "
-    "mutually exclusive, but the check is unreachable (the first branch already "
-    "handles any profile that is not None), so interface_type is silently ignored.",
-    strict=True,
-)
 async def test_create_profile_and_interface_type(virtual_profile, fake_interface):
-    with pytest.raises(JaegerCANError):
+    with pytest.raises(JaegerCANError, match="mutually exclusive"):
         jcan = await JaegerCAN.create(virtual_profile, interface_type="fake")
         jcan.stop()
 
