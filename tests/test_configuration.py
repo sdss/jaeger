@@ -468,13 +468,6 @@ async def test_get_paths_deadlocks_retries_exhausted(
     assert len(get_path_pair.calls) == 3  # type: ignore
 
 
-@pytest.mark.xfail(
-    reason="BaseConfiguration._resolve_deadlocks() with force=True logs that the "
-    "retries have been exhausted but keeps looping (target/configuration.py:529-533) "
-    "instead of returning the deadlocked trajectory, so it never ends if the "
-    "deadlocks cannot be resolved.",
-    strict=True,
-)
 async def test_get_paths_deadlocks_force(
     configuration: Configuration,
     fast_kaiju,

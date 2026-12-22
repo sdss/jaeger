@@ -314,6 +314,16 @@ class Trajectory:
         else:
             raise TrajectoryError("invalid trajectory data.", self)
 
+        # Positioner IDs are strings when loaded from JSON. Convert them to int.
+        try:
+            pids = [int(pid) for pid in self.trajectories]
+        except (TypeError, ValueError):
+            raise TrajectoryError("Invalid positioner IDs in trajectory.", self)
+
+        if len(set(pids)) != len(pids):
+            raise TrajectoryError("Duplicate positioner trajectories.", self)
+        self.trajectories = dict(zip(pids, self.trajectories.values()))
+
         # List of positioners that failed receiving the trajectory and reason.
         self.failed_positioners: dict[int, str] = {}
 
@@ -374,9 +384,6 @@ class Trajectory:
 
         if len(self.trajectories) == 0:
             raise TrajectoryError("trajectory is empty.", self)
-
-        if len(self.trajectories) != len(numpy.unique(list(self.trajectories))):
-            raise TrajectoryError("Duplicate positioner trajectories.", self)
 
         for pid in self.trajectories:
             trajectory = self.trajectories[pid]
@@ -555,18 +562,37 @@ class Trajectory:
             positioner_ids=list(self.trajectories.keys()),
         )
 
-        for cmd in self.end_traj_cmds:
-            if cmd.status.failed:
-                self.failed = True
-                raise TrajectoryError("TRAJECTORY_DATA_END failed.", self)
+        status = self.end_traj_cmds.status
+        replies = self.end_traj_cmds.replies
+        if status.failed or status.timed_out:
+            invalid_pids: list[int] = []
+            for reply in replies:
+                if reply.response_code != ResponseCode.COMMAND_ACCEPTED:
+                    pid = reply.positioner_id
+                    code = reply.response_code.name or "UNKNOWN_ERROR"
+                    self.failed_positioners[pid] = code
+                    log.warning(f"Positioner {pid} failed with code {code!r}.")
 
-            if ResponseCode.INVALID_TRAJECTORY in cmd.replies[0].response_code:
-                self.failed = True
+                    if reply.response_code == ResponseCode.INVALID_TRAJECTORY:
+                        invalid_pids.append(pid)
+
+            if status.timed_out:
+                replied_pid = {reply.positioner_id for reply in replies}
+                for pid in set(self.trajectories) - replied_pid:
+                    self.failed_positioners[pid] = "TIMED_OUT"
+                    log.warning(f"Positioner {pid} timed out.")
+
+            self.failed = True
+
+            if len(invalid_pids) > 0:
                 raise TrajectoryError(
-                    f"positioner_id={cmd.positioner_id} got an "
-                    f"INVALID_TRAJECTORY reply.",
+                    f"Positioners {sorted(invalid_pids)} got an "
+                    "INVALID_TRAJECTORY reply.",
                     self,
                 )
+
+            error_type = "timed out" if status.timed_out else "failed"
+            raise TrajectoryError(f"TRAJECTORY_DATA_END {error_type}.", self)
 
         self.data_send_time = time.time() - start_trajectory_send_time
 

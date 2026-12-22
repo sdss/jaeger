@@ -850,15 +850,15 @@ class FPS(BaseFPS):
         broadcast = command.is_broadcast
         pids = command.positioner_ids
 
+        if not broadcast and not all(p in self for p in pids):
+            raise JaegerError("Some positioners are not connected.")
+
         if broadcast:
             if any(self[pos].disabled for pos in self) and not command.safe:
                 raise JaegerError("Some positioners are disabled.")
         else:
             if any(self[pid].disabled for pid in pids) and not command.safe:
                 raise JaegerError("Some commanded positioners are disabled.")
-
-        if not broadcast and not all(p in self for p in pids):
-            raise JaegerError("Some positioners are not connected.")
 
         # Check if we are in bootloader mode.
         in_boot = [p for p in pids if p != 0 and self[p].is_bootloader()]
