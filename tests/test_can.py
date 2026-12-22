@@ -283,12 +283,6 @@ async def test_create_profile_and_interface_type(virtual_profile, fake_interface
         jcan.stop()
 
 
-@pytest.mark.xfail(
-    reason="JaegerCAN.print_profiles() reads config['interfaces'], which does "
-    "not exist (returns None); the profiles are in config['profiles'].",
-    raises=AttributeError,
-    strict=True,
-)
 def test_print_profiles():
     assert JaegerCAN.print_profiles() == list(config["profiles"])
 
@@ -423,13 +417,6 @@ async def test_process_command_queue_empty_pool_broadcast(jcan, monkeypatch):
     call_later.assert_called_once_with(1, jcan.command_queue.put_nowait, command)
 
 
-@pytest.mark.xfail(
-    reason="When the UID pool is empty for a non-broadcast command, "
-    "JaegerCAN._process_command_queue drops the command without finishing it, "
-    "so the command never times out and awaiting it hangs forever.",
-    raises=TimeoutError,
-    strict=True,
-)
 async def test_process_command_queue_empty_pool(jcan, monkeypatch):
     monkeypatch.setattr(
         jcan,
@@ -441,6 +428,7 @@ async def test_process_command_queue_empty_pool(jcan, monkeypatch):
     jcan.command_queue.put_nowait(command)
 
     await asyncio.wait_for(command, 0.5)
+    assert command.status == CommandStatus.FAILED
 
 
 async def test_process_command_queue_jaeger_error(jcan, monkeypatch, mocker):
@@ -451,12 +439,17 @@ async def test_process_command_queue_jaeger_error(jcan, monkeypatch, mocker):
     )
     log_error = mocker.patch.object(can_module.can_log, "error")
 
-    jcan.command_queue.put_nowait(GetStatus(1, timeout=1))
+    failed_command = GetStatus(1, timeout=1)
+    jcan.command_queue.put_nowait(failed_command)
     jcan.command_queue.put_nowait(GetStatus(1, timeout=1))
     await asyncio.sleep(0.01)
 
     log_error.assert_called_once()
     assert "some error" in log_error.call_args.args[0]
+
+    # The command that failed is finished instead of left hanging.
+    await asyncio.wait_for(failed_command, 0.5)
+    assert failed_command.status == CommandStatus.FAILED
 
     # The queue continues processing commands.
     assert jcan.send_messages.call_count == 2
@@ -629,12 +622,6 @@ async def test_cannet_device_status_poller_not_running(cannet):
         _ = cannet.device_status
 
 
-@pytest.mark.xfail(
-    reason="The CAN@net error regex in CANnetInterface.handle_device_message "
-    r"uses '(?P<error_descr>\.+)', which only matches literal dots, so device "
-    "error messages are never parsed.",
-    strict=True,
-)
 async def test_cannet_device_error(cannet):
     iface = cannet.interfaces[0]
     cannet.handle_device_message(device_message(iface, "R ERR 12 invalid port"))
@@ -642,6 +629,13 @@ async def test_cannet_device_error(cannet):
     error = cannet.device_status[0]["errors"][0]
     assert error["error_code"] == "12"
     assert error["error_description"] == "invalid port"
+
+
+async def test_cannet_device_ok_with_terminator(cannet):
+    iface = cannet.interfaces[0]
+    cannet.handle_device_message(device_message(iface, "R OK\r\n"))
+
+    assert "errors" not in cannet.device_status[0]
 
 
 async def test_cannet_get_device_status(cannet):

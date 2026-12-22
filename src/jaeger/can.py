@@ -308,9 +308,15 @@ class JaegerCAN[Bus_co: "BusABC"]:
                     # with GET_FIRMWARE or GET_STATUS that can usually be delayed.
                     loop = asyncio.get_event_loop()
                     loop.call_later(1, self.command_queue.put_nowait, cmd)
-                    continue
+                else:
+                    # Fail the command so that anything awaiting it returns instead
+                    # of hanging forever.
+                    can_log.error(f"{log_header} no UIDs left in the pool.")
+                    cmd.finish_command(CommandStatus.FAILED, silent=True)
+                continue
             except jaeger.JaegerError as ee:
                 can_log.error(f"found error while getting messages: {ee}")
+                cmd.finish_command(CommandStatus.FAILED, silent=True)
                 continue
 
     async def _process_reply_queue(self, msg: Message):
@@ -450,9 +456,9 @@ class JaegerCAN[Bus_co: "BusABC"]:
     def print_profiles() -> list[str]:
         """Prints interface profiles and returns a list of profile names."""
 
-        pprint.pprint(config["interfaces"])
+        pprint.pprint(config["profiles"])
 
-        return list(config["interfaces"].keys())
+        return list(config["profiles"].keys())
 
 
 CANNET_ERRORS = {
@@ -563,7 +569,7 @@ class CANnetInterface(JaegerCAN[CANNetBus]):
         device_status = self._device_status
 
         interface_id = self.interfaces.index(msg.interface)
-        message = msg.data.decode()
+        message = msg.data.decode().strip()
 
         can_log.debug(f"received message {message!r} from interface ID {interface_id}.")
 
@@ -579,7 +585,7 @@ class CANnetInterface(JaegerCAN[CANNetBus]):
             message,
         )
         dev_error = re.match(
-            r"^R ERR (?P<error_code>\d{1,2}) (?P<error_descr>\.+)$",
+            r"^R ERR (?P<error_code>\d{1,2}) (?P<error_descr>.+)$",
             message,
         )
         dev_event = re.match(
