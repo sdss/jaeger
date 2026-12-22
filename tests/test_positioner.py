@@ -281,6 +281,18 @@ async def test_update_position_fails(vfps, vpositioners, monkeypatch):
     assert vfps[1].position == (None, None)
 
 
+async def test_update_position_timed_out(vfps, vpositioners, monkeypatch):
+    # The positioner does not reply, so the command times out.
+    override_reply(monkeypatch, vpositioners[1], CommandID.GET_ACTUAL_POSITION)
+
+    vfps[1].alpha, vfps[1].beta = (10.0, 20.0)
+
+    with pytest.raises(PositionerError, match="timed out updating position"):
+        await vfps[1].update_position(timeout=0.1)
+
+    assert vfps[1].position == (None, None)
+
+
 async def test_update_position_cannot_parse(vfps, mocker):
     mocker.patch.object(GetActualPosition, "get_positions", side_effect=ValueError)
 

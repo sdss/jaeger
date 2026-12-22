@@ -45,6 +45,7 @@
   - CAN@net device error messages were never parsed (see [#253](https://github.com/sdss/jaeger/issues/253)).
   - `JaegerCAN.print_profiles()` read a configuration key that does not exist (see [#255](https://github.com/sdss/jaeger/issues/255)).
 - [#280](https://github.com/sdss/jaeger/pull/280): `JaegerCAN.create()` silently ignored `interface_type` when a profile was also given. It now raises a `JaegerCANError`, as documented (see [#254](https://github.com/sdss/jaeger/issues/254)).
+- [#282](https://github.com/sdss/jaeger/pull/282): `Positioner.update_position()` raised `KeyError` instead of `PositionerError` when `GET_ACTUAL_POSITION` timed out (see [#281](https://github.com/sdss/jaeger/issues/281)).
 
 ### ⚙️ Engineering
 
