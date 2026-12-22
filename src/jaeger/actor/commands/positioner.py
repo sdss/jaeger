@@ -419,7 +419,7 @@ async def trajectory(command, fps, path):
         command.debug(text=f"trajectory sent in {trajectory.data_send_time:.2f} s.")
         command.info(
             text=f"move will take {trajectory.move_time:.2f} s",
-            move_time=round(trajectory.move_time, 2),
+            move_time=round(trajectory.move_time or 0.0, 2),
         )
 
         await trajectory.start()
