@@ -60,7 +60,10 @@ class AsyncQueue(asyncio.Queue):
             while True:
                 item = await self.get()
                 if callback:
-                    loop.call_soon_threadsafe(callback, item)
+                    if inspect.iscoroutinefunction(callback):
+                        asyncio.run_coroutine_threadsafe(callback(item), loop)
+                    else:
+                        loop.call_soon_threadsafe(callback, item)
 
         super().__init__()
 
@@ -218,7 +221,9 @@ class PollerList(list):
             if name == poller.name:
                 return poller
 
-        return list.__getitem__(self, name)
+        raise AttributeError(
+            f"{self.__class__.__name__!r} object has no attribute {name!r}"
+        )
 
     def __getitem__(self, item):
         """Gets the poller by name."""

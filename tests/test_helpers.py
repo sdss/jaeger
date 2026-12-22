@@ -78,11 +78,6 @@ async def test_async_queue_no_callback():
     queue.watcher.cancel()
 
 
-@pytest.mark.xfail(
-    reason="AsyncQueue documents that the callback can be a coroutine but it "
-    "calls it with loop.call_soon_threadsafe() so the coroutine is never awaited.",
-    strict=True,
-)
 async def test_async_queue_coroutine_callback():
     received = []
 
@@ -92,10 +87,8 @@ async def test_async_queue_coroutine_callback():
     queue = AsyncQueue(callback=callback)
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)
-            queue.put_nowait(1)
-            await wait_until(lambda: len(received) == 1, timeout=0.1)
+        queue.put_nowait(1)
+        await wait_until(lambda: len(received) == 1, timeout=0.5)
     finally:
         queue.watcher.cancel()
 
@@ -344,15 +337,12 @@ def test_poller_list_append_bad(pollers: PollerList):
         pollers.append(Poller("status", MagicMock()))
 
 
-@pytest.mark.xfail(
-    reason="PollerList.__getattr__ raises TypeError instead of AttributeError "
-    "for unknown names, which breaks getattr() with a default, hasattr(), and "
-    "copy.copy().",
-    strict=True,
-)
 def test_poller_list_missing_attribute(pollers: PollerList):
     assert getattr(pollers, "missing", None) is None
     assert hasattr(pollers, "missing") is False
+
+    with pytest.raises(AttributeError):
+        _ = pollers.missing
     assert copy.copy(pollers).names == pollers.names
 
 

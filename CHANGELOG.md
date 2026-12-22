@@ -61,6 +61,9 @@
   - `read_confSummary()` with a configuration ID looked in the wrong directory. It now also accepts an `observatory` argument (see [#262](https://github.com/sdss/jaeger/issues/262)).
   - `create_random_configuration()` dropped options when it retried (see [#263](https://github.com/sdss/jaeger/issues/263)).
   - `load_fields()` filtered by a column that does not exist and assigned the hole primary keys in the wrong order (see [#264](https://github.com/sdss/jaeger/issues/264)).
+- [#278](https://github.com/sdss/jaeger/pull/278):
+  - The FPS temperature task swallowed its cancellation and kept running (see [#256](https://github.com/sdss/jaeger/issues/256)).
+  - `PollerList` raised `TypeError` instead of `AttributeError` for unknown attributes, and `AsyncQueue` never awaited coroutine callbacks (see [#258](https://github.com/sdss/jaeger/issues/258) and [#259](https://github.com/sdss/jaeger/issues/259)).
 
 ### ⚙️ Engineering
 

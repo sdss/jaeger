@@ -1524,7 +1524,7 @@ class FPS(BaseFPS):
                         await set_idle_power(False)
                     self.set_status(base_status | FPSStatus.TEMPERATURE_NORMAL)
 
-            except BaseException as err:
+            except Exception as err:
                 log.warning(
                     f"Cannot read device {sensor!r}. "
                     f"Low-temperature tracking temporarily disabled: {err}",
