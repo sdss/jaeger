@@ -599,3 +599,27 @@ async def test_snapshot_no_light(actor, mock_snapshot: SimpleNamespace):
 
     # No retries for the snapshot.
     assert mock_snapshot.take_fvc_loop.call_count == 1
+
+
+async def test_create_logged_task_logs_exception(mocker: pytest_mock.MockerFixture):
+    from jaeger.actor.commands.fvc import _create_logged_task
+
+    async def fail():
+        raise ValueError("boom")
+
+    async def ok():
+        return 1
+
+    mock_log = mocker.patch("jaeger.actor.commands.fvc.log")
+
+    task = _create_logged_task(fail())
+    await asyncio.wait([task])
+    await asyncio.sleep(0)
+    mock_log.error.assert_called_once()
+    assert "boom" in mock_log.error.call_args.args[0]
+
+    assert await _create_logged_task(ok()) == 1
+
+    task = _create_logged_task(asyncio.sleep(10))
+    task.cancel()
+    await asyncio.wait([task])

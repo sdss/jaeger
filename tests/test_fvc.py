@@ -1092,14 +1092,6 @@ async def test_write_proc_image_with_configuration_no_paths(
         assert numpy.isnan(hdul["POSANGLES"].data["cmdAlpha"]).all()
 
 
-@pytest.mark.xfail(
-    reason="write_proc_image() (fvc.py:918-923) uses polars.lit(<list>, "
-    "dtype=Float64) to add the cmdAlpha/cmdBeta/startAlpha/startBeta columns. "
-    "With the current polars this creates a list literal and raises TypeError, "
-    "so the proc- image cannot be written when the configuration robot grid has "
-    "paths (the normal case after loading a configuration).",
-    strict=True,
-)
 async def test_write_proc_image_with_configuration(
     processed_fvc: FVC,
     tmp_path: pathlib.Path,
@@ -1137,8 +1129,9 @@ async def test_write_proc_image_with_configuration(
         numpy.testing.assert_allclose(posangles["startAlpha"], 20.0)
         numpy.testing.assert_allclose(posangles["startBeta"], 180.0)
 
-        assert len(hdul["OFFSETS"].data or []) == 0
-        assert len(hdul["CENTROIDS"].data or []) == 0
+        for name in ("OFFSETS", "CENTROIDS"):
+            data = hdul[name].data
+            assert data is None or data.size == 0
 
 
 async def test_write_proc_image_metadata_fails(

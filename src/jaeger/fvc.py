@@ -919,10 +919,10 @@ class FVC:
                         _start_beta.append(robot.betaPath[-1][1])
 
                     current_positions = current_positions.with_columns(
-                        cmdAlpha=polars.lit(_cmd_alpha, dtype=polars.Float64),
-                        cmdBeta=polars.lit(_cmd_beta, dtype=polars.Float64),
-                        startAlpha=polars.lit(_start_alpha, dtype=polars.Float64),
-                        startBeta=polars.lit(_start_beta, dtype=polars.Float64),
+                        cmdAlpha=polars.Series(_cmd_alpha, dtype=polars.Float64),
+                        cmdBeta=polars.Series(_cmd_beta, dtype=polars.Float64),
+                        startAlpha=polars.Series(_start_alpha, dtype=polars.Float64),
+                        startBeta=polars.Series(_start_beta, dtype=polars.Float64),
                     )
 
             posangles = Table.from_pandas(current_positions.to_pandas()).as_array()
