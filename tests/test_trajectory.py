@@ -23,6 +23,7 @@ from jaeger.commands.trajectory import (
     SendNewTrajectory,
     SendTrajectoryData,
     Trajectory,
+    TrajectoryDataEnd,
     dump_trajectory,
     send_trajectory,
 )
@@ -462,16 +463,12 @@ async def test_send_data_retry_fails(vfps, vpositioners, no_stop, monkeypatch):
     assert traj.failed_positioners == {1: "VALUE_OUT_OF_RANGE"}
 
 
-@pytest.mark.xfail(
-    reason="Trajectory.send iterates over the TRAJECTORY_DATA_END Command "
-    "('for cmd in self.end_traj_cmds'). A Command is a done Future, and "
-    "iterating it yields nothing, so failed TRAJECTORY_DATA_END replies "
-    "(including INVALID_TRAJECTORY) are silently ignored.",
-    strict=True,
-)
 @pytest.mark.parametrize(
-    "response_code",
-    [ResponseCode.INVALID_TRAJECTORY, ResponseCode.VALUE_OUT_OF_RANGE],
+    "response_code,error",
+    [
+        (ResponseCode.INVALID_TRAJECTORY, r"Positioners \[1\] got an INVALID_TRAJ"),
+        (ResponseCode.VALUE_OUT_OF_RANGE, "TRAJECTORY_DATA_END failed"),
+    ],
     ids=["INVALID_TRAJECTORY", "VALUE_OUT_OF_RANGE"],
 )
 async def test_send_data_end_fails(
@@ -480,6 +477,7 @@ async def test_send_data_end_fails(
     no_stop,
     monkeypatch,
     response_code,
+    error,
 ):
     override_reply(
         monkeypatch,
@@ -488,15 +486,35 @@ async def test_send_data_end_fails(
         response_code,
     )
 
-    traj = Trajectory(vfps, {1: TRAJ_1})
+    traj = Trajectory(vfps, {1: TRAJ_1, 2: TRAJ_2})
 
     with (
         pytest.warns(JaegerUserWarning, match=response_code.name),
-        pytest.raises(TrajectoryError),
+        pytest.raises(TrajectoryError, match=error),
     ):
         await traj.send(allow_retry=False)
 
     assert traj.failed
+    assert traj.failed_positioners == {1: response_code.name}
+
+
+async def test_send_data_end_timed_out(
+    vfps,
+    vpositioners,
+    no_stop,
+    monkeypatch,
+    mocker,
+):
+    mocker.patch.object(TrajectoryDataEnd, "timeout", 0.1)
+    override_reply(monkeypatch, vpositioners[2], CommandID.TRAJECTORY_DATA_END)
+
+    traj = Trajectory(vfps, {1: TRAJ_1, 2: TRAJ_2})
+
+    with pytest.raises(TrajectoryError, match="TRAJECTORY_DATA_END timed out"):
+        await traj.send(allow_retry=False)
+
+    assert traj.failed
+    assert traj.failed_positioners == {2: "TIMED_OUT"}
 
 
 async def test_start(vfps, vpositioners):

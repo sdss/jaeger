@@ -229,7 +229,7 @@ def decollide(
         if decollide_grid_fallback:
             warn("Grid is still colliding. Attempting full grid decollision.")
             robot_grid.decollideGrid()
-            if robot_grid.getCollidedRobotList() is not False:
+            if len(robot_grid.getCollidedRobotList()) > 0:
                 raise JaegerError("Failed decolliding grid.")
             # We don't know which robots were decollided so assume all collided
             # robots have moved.
