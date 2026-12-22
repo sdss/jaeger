@@ -16,7 +16,7 @@ import click
 
 from drift import DriftError, Relay
 
-from jaeger import config
+from jaeger import config, log
 from jaeger.exceptions import FVCError
 from jaeger.fvc import FVC, NoLightInImage
 from jaeger.ieb import FVC_IEB
@@ -35,6 +35,19 @@ if TYPE_CHECKING:
 
 
 __all__ = ["fvc_parser"]
+
+
+def _create_logged_task(coro):
+    """Runs a coroutine in the background and logs any exception it raises."""
+
+    def _log_exception(task: asyncio.Task):
+        if not task.cancelled() and (err := task.exception()) is not None:
+            log.error(f"Background FVC task failed: {err!r}", exc_info=err)
+
+    task = asyncio.create_task(coro)
+    task.add_done_callback(_log_exception)
+
+    return task
 
 
 @jaeger_parser.group(name="fvc")
@@ -485,7 +498,7 @@ async def take_fvc_loop(
             fvc.proc_image_path = str(proc_path)
             command.debug(f"Asynchronously saving processed image {proc_path}")
             await fvc.update_ieb_info()
-            asyncio.create_task(fvc.write_proc_image(proc_path, broadcast=True))
+            _create_logged_task(fvc.write_proc_image(proc_path, broadcast=True))
             proc_image_saved = True
 
             if reached is True:
@@ -524,7 +537,7 @@ async def take_fvc_loop(
                 if filename is not None and fvc.proc_hdu is not None:
                     proc_path = filename.with_name("proc-" + filename.name)
                     command.debug(f"Asynchronously saving processed image {proc_path}")
-                    asyncio.create_task(fvc.write_proc_image(proc_path, broadcast=True))
+                    _create_logged_task(fvc.write_proc_image(proc_path, broadcast=True))
                 else:
                     command.warning("Cannot write processed image.")
         except Exception:  # noqa: S110
