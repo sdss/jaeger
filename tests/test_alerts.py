@@ -486,15 +486,12 @@ async def test_check_chiller_fault_site_config(
     assert bot.keywords["alert_chiller_fault"] is True
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_chiller continues after failing to read the "
-    "chiller and raises UnboundLocalError because fluid_temp is not defined.",
-    strict=True,
-)
 async def test_check_chiller_read_fails(bot: AlertsBot, chiller: FakeReadings):
     chiller["DISPLAY_VALUE"] = DriftError("Failed reading device.")
 
     await bot._check_chiller()
+
+    assert "Failed reading chiller values" in notified(bot)
 
 
 @pytest.mark.parametrize(

@@ -386,6 +386,7 @@ class AlertsBot(BaseBot):
             fluid_temp = (await chiller.read_device("DISPLAY_VALUE"))[0]
         except Exception as err:
             self.notify(f"Failed reading chiller values: {err}", level=logging.ERROR)
+            return
 
         _, t_d = await self.get_dew_point_temperarure()
 
