@@ -122,8 +122,8 @@ async def reset_offsets(
         await positioner.update_position()
 
         if (
-            not positioner.alpha
-            or not positioner.beta
+            positioner.alpha is None
+            or positioner.beta is None
             or not numpy.allclose(
                 [positioner.alpha, positioner.beta],
                 [new_alpha, new_beta],
@@ -180,6 +180,8 @@ async def reset_offsets(
                 atol=0.015,
             ):
                 command.error(f"Positioner {pid} has different wok positions.")
+
+    return command.finish()
 
 
 async def _take_fvc_image(
