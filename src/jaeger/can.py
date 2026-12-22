@@ -316,6 +316,7 @@ class JaegerCAN[Bus_co: "BusABC"]:
                 continue
             except jaeger.JaegerError as ee:
                 can_log.error(f"found error while getting messages: {ee}")
+                cmd.finish_command(CommandStatus.FAILED, silent=True)
                 continue
 
     async def _process_reply_queue(self, msg: Message):

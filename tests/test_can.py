@@ -439,12 +439,17 @@ async def test_process_command_queue_jaeger_error(jcan, monkeypatch, mocker):
     )
     log_error = mocker.patch.object(can_module.can_log, "error")
 
-    jcan.command_queue.put_nowait(GetStatus(1, timeout=1))
+    failed_command = GetStatus(1, timeout=1)
+    jcan.command_queue.put_nowait(failed_command)
     jcan.command_queue.put_nowait(GetStatus(1, timeout=1))
     await asyncio.sleep(0.01)
 
     log_error.assert_called_once()
     assert "some error" in log_error.call_args.args[0]
+
+    # The command that failed is finished instead of left hanging.
+    await asyncio.wait_for(failed_command, 0.5)
+    assert failed_command.status == CommandStatus.FAILED
 
     # The queue continues processing commands.
     assert jcan.send_messages.call_count == 2
