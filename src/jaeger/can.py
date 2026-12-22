@@ -226,7 +226,11 @@ class JaegerCAN[Bus_co: "BusABC"]:
             interface_args = {}
         if channels is None:
             channels = []
-        if profile is not None or (profile is None and interface_type is None):
+
+        if profile is not None and interface_type is not None:
+            raise JaegerCANError("profile and interface_type are mutually exclusive.")
+
+        if profile is not None or interface_type is None:
             if "profiles" not in config:
                 raise ValueError("No 'interfaces' section in the configuration file.")
 
@@ -253,9 +257,6 @@ class JaegerCAN[Bus_co: "BusABC"]:
                 raise KeyError("channel or channels key not found.")
 
             interface_args = config_data
-
-        elif profile is not None and interface_type is not None:
-            raise JaegerCANError("profile and interface_type are mutually exclusive.")
 
         if interface_type == "cannet":
             new_cls = CANnetInterface
