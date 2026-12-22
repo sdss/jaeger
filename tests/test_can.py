@@ -423,13 +423,6 @@ async def test_process_command_queue_empty_pool_broadcast(jcan, monkeypatch):
     call_later.assert_called_once_with(1, jcan.command_queue.put_nowait, command)
 
 
-@pytest.mark.xfail(
-    reason="When the UID pool is empty for a non-broadcast command, "
-    "JaegerCAN._process_command_queue drops the command without finishing it, "
-    "so the command never times out and awaiting it hangs forever.",
-    raises=TimeoutError,
-    strict=True,
-)
 async def test_process_command_queue_empty_pool(jcan, monkeypatch):
     monkeypatch.setattr(
         jcan,
@@ -441,6 +434,7 @@ async def test_process_command_queue_empty_pool(jcan, monkeypatch):
     jcan.command_queue.put_nowait(command)
 
     await asyncio.wait_for(command, 0.5)
+    assert command.status == CommandStatus.FAILED
 
 
 async def test_process_command_queue_jaeger_error(jcan, monkeypatch, mocker):

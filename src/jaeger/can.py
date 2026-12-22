@@ -308,7 +308,12 @@ class JaegerCAN[Bus_co: "BusABC"]:
                     # with GET_FIRMWARE or GET_STATUS that can usually be delayed.
                     loop = asyncio.get_event_loop()
                     loop.call_later(1, self.command_queue.put_nowait, cmd)
-                    continue
+                else:
+                    # Fail the command so that anything awaiting it returns instead
+                    # of hanging forever.
+                    can_log.error(f"{log_header} no UIDs left in the pool.")
+                    cmd.finish_command(CommandStatus.FAILED, silent=True)
+                continue
             except jaeger.JaegerError as ee:
                 can_log.error(f"found error while getting messages: {ee}")
                 continue
