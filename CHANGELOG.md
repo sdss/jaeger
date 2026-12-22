@@ -30,11 +30,21 @@
   - Trajectories loaded from JSON files failed to send because their positioner IDs were not converted to integers, which broke `jaeger trajectory` and `goto --from-file` with JSON files (see [#226](https://github.com/sdss/jaeger/issues/226)).
   - `FPS.send_command()` raised `KeyError` instead of `JaegerError` for positioners that are not connected (see [#227](https://github.com/sdss/jaeger/issues/227)).
 - [#270](https://github.com/sdss/jaeger/pull/270): Creating a `ManualConfiguration` with a `field_centre` always failed with a `ValueError` (see [#215](https://github.com/sdss/jaeger/issues/215)).
+- [#271](https://github.com/sdss/jaeger/pull/271): FVC processing failed because `coordio` no longer supports the `zbplus2` centroid method used at APO. APO now uses `sep`, and the `fvc loop --centroid-method` choices are limited to `sep`, `flex`, and `winpos`, the methods `coordio` supports. Requires `sdss-coordio>=1.19.0`, which fixes FVC processing with `numpy>=2.4` (see [#230](https://github.com/sdss/jaeger/issues/230)).
 - [#272](https://github.com/sdss/jaeger/pull/272):
   - The chiller loop crashed on its first iteration in `temperature: auto` mode because `IEB.fps_is_on()` always failed. It now reads the power sextant relays directly (see [#228](https://github.com/sdss/jaeger/issues/228)).
   - `alert_chiller_fault` never triggered with the chiller configuration, `AlertsBot` failed with `UnboundLocalError` when the chiller could not be read, and GFA alerts were never cleared when the camera was powered off (see [#245](https://github.com/sdss/jaeger/issues/245), [#246](https://github.com/sdss/jaeger/issues/246), and [#247](https://github.com/sdss/jaeger/issues/247)).
   - `chiller set temperature AUTO` stored the string `AUTO`, `ieb status` with an unknown category failed, and `power on` with a non-relay device failed with an `AssertionError` (see [#242](https://github.com/sdss/jaeger/issues/242), [#243](https://github.com/sdss/jaeger/issues/243), and [#244](https://github.com/sdss/jaeger/issues/244)).
   - `IEB.create()` without a path read a configuration key that does not exist (see [#257](https://github.com/sdss/jaeger/issues/257)).
+- [#273](https://github.com/sdss/jaeger/pull/273):
+  - `configuration load --execute` never finished if the execution failed, and `configuration dither` marked the configuration as executed after a failed execution (see [#233](https://github.com/sdss/jaeger/issues/233) and [#234](https://github.com/sdss/jaeger/issues/234)).
+  - `calibrations reset-offsets --take-fvc-images` never finished, and a new position of 0 degrees was reported as a failure (see [#239](https://github.com/sdss/jaeger/issues/239) and [#240](https://github.com/sdss/jaeger/issues/240)).
+  - `enable` modified `config['fps']['disabled_positioners']` (see [#241](https://github.com/sdss/jaeger/issues/241)).
+  - `positioner initialise` always failed. The `--datums` option, which has had no effect since [#92](https://github.com/sdss/jaeger/pull/92), is removed (see [#235](https://github.com/sdss/jaeger/issues/235)).
+  - `hall` and `led` without positioner IDs did nothing, `trajectory` emitted `move_time` as a string, and `debug` without a subcommand never finished (see [#236](https://github.com/sdss/jaeger/issues/236), [#237](https://github.com/sdss/jaeger/issues/237), and [#238](https://github.com/sdss/jaeger/issues/238)).
+- [#274](https://github.com/sdss/jaeger/pull/274):
+  - The FVC proc- image was not written when the robot grid had paths, and errors in the background task that writes it were not reported (see [#231](https://github.com/sdss/jaeger/issues/231)).
+  - `process_fvc_image()` dropped all the fibres when no fibres were assigned and a robot was offline, disabled, or dubious (see [#232](https://github.com/sdss/jaeger/issues/232)).
 - [#275](https://github.com/sdss/jaeger/pull/275):
   - `str()` of any status flag failed on Python 3.11 and newer, which also broke `repr(Positioner)` (see [#229](https://github.com/sdss/jaeger/issues/229)).
   - `SwitchLEDOff` used the `SWITCH_LED_ON` command ID (see [#252](https://github.com/sdss/jaeger/issues/252)).
@@ -44,18 +54,6 @@
   - Commands to specific positioners that could not be sent, because the UID pool was empty or because of an error, were dropped and never finished. They now fail (see [#248](https://github.com/sdss/jaeger/issues/248)).
   - CAN@net device error messages were never parsed (see [#253](https://github.com/sdss/jaeger/issues/253)).
   - `JaegerCAN.print_profiles()` read a configuration key that does not exist (see [#255](https://github.com/sdss/jaeger/issues/255)).
-- [#280](https://github.com/sdss/jaeger/pull/280): `JaegerCAN.create()` silently ignored `interface_type` when a profile was also given. It now raises a `JaegerCANError`, as documented (see [#254](https://github.com/sdss/jaeger/issues/254)).
-- [#282](https://github.com/sdss/jaeger/pull/282): `Positioner.update_position()` raised `KeyError` instead of `PositionerError` when `GET_ACTUAL_POSITION` timed out (see [#281](https://github.com/sdss/jaeger/issues/281)).
-- [#273](https://github.com/sdss/jaeger/pull/273):
-  - `configuration load --execute` never finished if the execution failed, and `configuration dither` marked the configuration as executed after a failed execution (see [#233](https://github.com/sdss/jaeger/issues/233) and [#234](https://github.com/sdss/jaeger/issues/234)).
-  - `calibrations reset-offsets --take-fvc-images` never finished, and a new position of 0 degrees was reported as a failure (see [#239](https://github.com/sdss/jaeger/issues/239) and [#240](https://github.com/sdss/jaeger/issues/240)).
-  - `enable` modified `config['fps']['disabled_positioners']` (see [#241](https://github.com/sdss/jaeger/issues/241)).
-  - `positioner initialise` always failed. The `--datums` option, which has had no effect since [#92](https://github.com/sdss/jaeger/pull/92), is removed (see [#235](https://github.com/sdss/jaeger/issues/235)).
-  - `hall` and `led` without positioner IDs did nothing, `trajectory` emitted `move_time` as a string, and `debug` without a subcommand never finished (see [#236](https://github.com/sdss/jaeger/issues/236), [#237](https://github.com/sdss/jaeger/issues/237), and [#238](https://github.com/sdss/jaeger/issues/238)).
-- [#271](https://github.com/sdss/jaeger/pull/271): FVC processing failed because `coordio` no longer supports the `zbplus2` centroid method used at APO. APO now uses `sep`, and the `fvc loop --centroid-method` choices are limited to `sep`, `flex`, and `winpos`, the methods `coordio` supports. Requires `sdss-coordio>=1.19.0`, which fixes FVC processing with `numpy>=2.4` (see [#230](https://github.com/sdss/jaeger/issues/230)).
-- [#274](https://github.com/sdss/jaeger/pull/274):
-  - The FVC proc- image was not written when the robot grid had paths, and errors in the background task that writes it were not reported (see [#231](https://github.com/sdss/jaeger/issues/231)).
-  - `process_fvc_image()` dropped all the fibres when no fibres were assigned and a robot was offline, disabled, or dubious (see [#232](https://github.com/sdss/jaeger/issues/232)).
 - [#277](https://github.com/sdss/jaeger/pull/277):
   - `update_coordinates_from_robot_grid()` failed when `positioner_ids` was `None`, and `get_hole_orient()` called itself (see [#260](https://github.com/sdss/jaeger/issues/260) and [#261](https://github.com/sdss/jaeger/issues/261)).
   - `read_confSummary()` with a configuration ID looked in the wrong directory. It now also accepts an `observatory` argument (see [#262](https://github.com/sdss/jaeger/issues/262)).
@@ -64,6 +62,8 @@
 - [#278](https://github.com/sdss/jaeger/pull/278):
   - The FPS temperature task swallowed its cancellation and kept running (see [#256](https://github.com/sdss/jaeger/issues/256)).
   - `PollerList` raised `TypeError` instead of `AttributeError` for unknown attributes, and `AsyncQueue` never awaited coroutine callbacks (see [#258](https://github.com/sdss/jaeger/issues/258) and [#259](https://github.com/sdss/jaeger/issues/259)).
+- [#280](https://github.com/sdss/jaeger/pull/280): `JaegerCAN.create()` silently ignored `interface_type` when a profile was also given. It now raises a `JaegerCANError`, as documented (see [#254](https://github.com/sdss/jaeger/issues/254)).
+- [#282](https://github.com/sdss/jaeger/pull/282): `Positioner.update_position()` raised `KeyError` instead of `PositionerError` when `GET_ACTUAL_POSITION` timed out (see [#281](https://github.com/sdss/jaeger/issues/281)).
 
 ### ⚙️ Engineering
 
