@@ -612,13 +612,6 @@ def test_process_fvc_image_no_assigned(
     assert fvc.fitrms > 0 and numpy.isfinite(fvc.fitrms)
 
 
-@pytest.mark.xfail(
-    reason="When no fibres are assigned, process_fvc_image() (fvc.py:497) filters "
-    "with offline/disabled/dubious/valid .all() aggregated over the whole frame "
-    "instead of .over('positioner_id'), so a single offline or dubious robot "
-    "removes all fibres and numpy.percentile() fails on an empty array.",
-    strict=True,
-)
 def test_process_fvc_image_no_assigned_with_offline(
     fvc: FVC,
     raw_image: pathlib.Path,
