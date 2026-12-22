@@ -19,6 +19,9 @@
 - [#217](https://github.com/sdss/jaeger/pull/217):
   - `FPS.save_snapshot()` now passes the FPS instance to `get_snapshot()` instead of relying on `FPS.get_instance()`, which created a new FPS for subclasses such as `VirtualFPS`.
   - `FPS.lock()` failed with an `IndexError` when called without `by` and with `snapshot=True`.
+- [#268](https://github.com/sdss/jaeger/pull/268):
+  - Deadlock resolution with `force=True` never ended if the deadlocks could not be resolved. It now returns the deadlocked trajectory once the retries are exhausted (see [#224](https://github.com/sdss/jaeger/issues/224)).
+  - `decollide()` always raised `Failed decolliding grid` after a successful `decollideGrid()` fallback (see [#225](https://github.com/sdss/jaeger/issues/225)).
 
 ### ⚙️ Engineering
 
