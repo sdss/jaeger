@@ -53,6 +53,9 @@
   - `positioner initialise` always failed. The `--datums` option, which has had no effect since [#92](https://github.com/sdss/jaeger/pull/92), is removed (see [#235](https://github.com/sdss/jaeger/issues/235)).
   - `hall` and `led` without positioner IDs did nothing, `trajectory` emitted `move_time` as a string, and `debug` without a subcommand never finished (see [#236](https://github.com/sdss/jaeger/issues/236), [#237](https://github.com/sdss/jaeger/issues/237), and [#238](https://github.com/sdss/jaeger/issues/238)).
 - [#271](https://github.com/sdss/jaeger/pull/271): FVC processing failed because `coordio` no longer supports the `zbplus2` centroid method used at APO. APO now uses `sep`, and the `fvc loop --centroid-method` choices are limited to `sep`, `flex`, and `winpos`, the methods `coordio` supports. Requires `sdss-coordio>=1.19.0`, which fixes FVC processing with `numpy>=2.4` (see [#230](https://github.com/sdss/jaeger/issues/230)).
+- [#274](https://github.com/sdss/jaeger/pull/274):
+  - The FVC proc- image was not written when the robot grid had paths, and errors in the background task that writes it were not reported (see [#231](https://github.com/sdss/jaeger/issues/231)).
+  - `process_fvc_image()` dropped all the fibres when no fibres were assigned and a robot was offline, disabled, or dubious (see [#232](https://github.com/sdss/jaeger/issues/232)).
 
 ### ⚙️ Engineering
 
