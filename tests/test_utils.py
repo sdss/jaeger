@@ -209,18 +209,16 @@ async def test_notifier_empty():
 # maskbits.py
 
 
-@pytest.mark.xfail(
-    reason="Maskbit.__str__ uses enum._decompose(), which was removed in "
-    "Python 3.11, so str() of any Maskbit (used in Positioner.__repr__) raises "
-    "AttributeError.",
-    strict=True,
-)
 def test_maskbit_str():
     status = (
         PositionerStatusV4_1.SYSTEM_INITIALIZED | PositionerStatusV4_1.COLLISION_BETA
     )
 
     assert str(status) == "SYSTEM_INITIALIZED|COLLISION_BETA"
+
+
+def test_maskbit_str_zero():
+    assert str(PositionerStatusV4_1(0)) == "0"
 
 
 def test_maskbit_bits():

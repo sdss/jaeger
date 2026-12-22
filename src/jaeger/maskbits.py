@@ -25,8 +25,14 @@ class Maskbit(enum.IntFlag):
     __version__ = None
 
     def __str__(self):
-        members, _ = enum._decompose(self.__class__, self._value_)  # type: ignore
-        return "|".join([str(m._name_ or m._value_) for m in members])
+        # Compose the string from the individual flags set in the value.
+        # active_bits excludes zero-valued members, so a value of zero is
+        # handled explicitly (as enum._decompose did, returning the 0 member
+        # name or the value itself).
+        if self._value_ == 0:
+            return str(self._name_ or self._value_)
+
+        return "|".join([str(m._name_ or m._value_) for m in self.active_bits])
 
     @property
     def version(self):
