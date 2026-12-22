@@ -54,7 +54,7 @@ async def unwind_command(
     """Sends the FPS to folded."""
 
     if fps.locked:
-        command.fail(error="The FPS is locked.")
+        return command.fail(error="The FPS is locked.")
 
     await fps.update_position()
     positions = {p.positioner_id: (p.alpha, p.beta) for p in fps.positioners.values()}
@@ -106,7 +106,7 @@ async def explode_command(
     """Explodes the FPS."""
 
     if fps.locked:
-        command.fail(error="The FPS is locked.")
+        return command.fail(error="The FPS is locked.")
 
     command.debug(text="Calculating explode trajectory.")
 

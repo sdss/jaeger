@@ -19,6 +19,10 @@
 - [#217](https://github.com/sdss/jaeger/pull/217):
   - `FPS.save_snapshot()` now passes the FPS instance to `get_snapshot()` instead of relying on `FPS.get_instance()`, which created a new FPS for subclasses such as `VirtualFPS`.
   - `FPS.lock()` failed with an `IndexError` when called without `by` and with `snapshot=True`.
+- [#266](https://github.com/sdss/jaeger/pull/266): Failed, timed out, or `INVALID_TRAJECTORY` replies to `TRAJECTORY_DATA_END` were silently ignored and the trajectory was reported as sent. They now fail the trajectory with a `TrajectoryError` and are recorded in `failed_positioners` (see [#219](https://github.com/sdss/jaeger/issues/219)).
+- [#267](https://github.com/sdss/jaeger/pull/267):
+  - `goto()` did not raise `FPSLockedError` when the FPS was locked and planned the path before `Trajectory.send()` refused to run it (see [#220](https://github.com/sdss/jaeger/issues/220)).
+  - The `unwind`, `explode`, `configuration execute`, and `configuration random` actor commands kept running and sent the trajectory after failing because the FPS was locked (see [#221](https://github.com/sdss/jaeger/issues/221), [#222](https://github.com/sdss/jaeger/issues/222), and [#223](https://github.com/sdss/jaeger/issues/223)).
 - [#268](https://github.com/sdss/jaeger/pull/268):
   - Deadlock resolution with `force=True` never ended if the deadlocks could not be resolved. It now returns the deadlocked trajectory once the retries are exhausted (see [#224](https://github.com/sdss/jaeger/issues/224)).
   - `decollide()` always raised `Failed decolliding grid` after a successful `decollideGrid()` fallback (see [#225](https://github.com/sdss/jaeger/issues/225)).

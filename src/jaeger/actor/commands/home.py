@@ -113,7 +113,7 @@ async def home(
                     if pos.positioner_id in positioner_ids and pos.beta is not None
                 }
             )
-        except TrajectoryError as err:
+        except JaegerError as err:
             return command.fail(f"Trajectory failed with error {err}.")
 
         if dry_run is False:
@@ -135,7 +135,7 @@ async def home(
                 },
                 go_cowboy=True,
             )
-        except TrajectoryError as err:
+        except JaegerError as err:
             return command.fail(f"Trajectory failed with error {err}.")
 
     elif axis == "beta":
