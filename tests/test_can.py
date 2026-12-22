@@ -617,12 +617,6 @@ async def test_cannet_device_status_poller_not_running(cannet):
         _ = cannet.device_status
 
 
-@pytest.mark.xfail(
-    reason="The CAN@net error regex in CANnetInterface.handle_device_message "
-    r"uses '(?P<error_descr>\.+)', which only matches literal dots, so device "
-    "error messages are never parsed.",
-    strict=True,
-)
 async def test_cannet_device_error(cannet):
     iface = cannet.interfaces[0]
     cannet.handle_device_message(device_message(iface, "R ERR 12 invalid port"))
@@ -630,6 +624,13 @@ async def test_cannet_device_error(cannet):
     error = cannet.device_status[0]["errors"][0]
     assert error["error_code"] == "12"
     assert error["error_description"] == "invalid port"
+
+
+async def test_cannet_device_ok_with_terminator(cannet):
+    iface = cannet.interfaces[0]
+    cannet.handle_device_message(device_message(iface, "R OK\r\n"))
+
+    assert "errors" not in cannet.device_status[0]
 
 
 async def test_cannet_get_device_status(cannet):

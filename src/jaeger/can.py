@@ -568,7 +568,7 @@ class CANnetInterface(JaegerCAN[CANNetBus]):
         device_status = self._device_status
 
         interface_id = self.interfaces.index(msg.interface)
-        message = msg.data.decode()
+        message = msg.data.decode().strip()
 
         can_log.debug(f"received message {message!r} from interface ID {interface_id}.")
 
@@ -584,7 +584,7 @@ class CANnetInterface(JaegerCAN[CANNetBus]):
             message,
         )
         dev_error = re.match(
-            r"^R ERR (?P<error_code>\d{1,2}) (?P<error_descr>\.+)$",
+            r"^R ERR (?P<error_code>\d{1,2}) (?P<error_descr>.+)$",
             message,
         )
         dev_event = re.match(
