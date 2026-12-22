@@ -281,8 +281,9 @@ class FVC:
             The ``fibre_type`` rows in ``fibre_data`` to use. Defaults to
             ``fibre_type='Metrology'``.
         centroid_method
-            The centroid method to use, one of ``"nudge"``, ``"sep"``, ``"winpos"``,
-            or ``"simple"``. Defaults to ``"nudge"``.
+            The centroid method to use, one of ``"sep"``, ``"flex"``, or
+            ``"winpos"``. Defaults to the ``fvc.centroid_method`` configuration
+            value or, if not set, to the default in ``coordio``.
         use_new_invkin
             Use new inverse kinnematic to calculate alpha/beta.
         polids
@@ -1136,8 +1137,7 @@ async def reprocess_configuration(
         The path where to write the new ``confSummaryF`` file. If `None`, defaults
         to ``$SDSSCORE_DIR``.
     centroid_method
-        The centroid method to use, one of ``"nudge"``, ``"sep"``, ``"winpos"``,
-        or ``"simple"``.
+        The centroid method to use, one of ``"sep"``, ``"flex"``, or ``"winpos"``.
     use_suffix
         If `True`, the new ``confSummaryF`` path file will have a suffix
         including the centroid mode used.
