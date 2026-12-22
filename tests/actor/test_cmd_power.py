@@ -112,12 +112,6 @@ async def test_power_on_unknown_device(actor):
     assert "Cannot find device 'BADDEVICE'" in get_errors(actor)[0]
 
 
-@pytest.mark.xfail(
-    reason="power.py switch(): 'assert isinstance(device_obj, Relay)' runs before "
-    "the module mode check, so a non-relay device fails with AssertionError "
-    "instead of the '<device> is not an output' error.",
-    strict=True,
-)
 async def test_power_on_not_output(actor):
     command = await invoke(actor, "power on RTD1")
     assert command.status.did_fail

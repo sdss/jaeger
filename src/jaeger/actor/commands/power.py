@@ -68,13 +68,14 @@ async def switch(
 
         try:
             device_obj = ieb.get_device(device)
-            assert isinstance(device_obj, Relay)
             dev_name = device_obj.name
         except ValueError:
             return command.fail(error=f"Cannot find device {device!r}.")
 
         if device_obj.module.mode not in ["holding_register", "coil"]:
             return command.fail(error=f"{dev_name!r} is not an output.")
+
+        assert isinstance(device_obj, Relay)
 
         if on is None:  # The --on/--off was not passed
             current_status = (await device_obj.read())[0]
