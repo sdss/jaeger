@@ -72,7 +72,7 @@ class IEB(Drift):
     def create(cls, path=None):
         """Creates an `.IEB` instance with the default configuration."""
 
-        default_ieb_path = path or config["files"]["ieb_config"]
+        default_ieb_path = path or config["ieb"]["config"]
 
         default_ieb_path = os.path.expanduser(os.path.expandvars(default_ieb_path))
         if not os.path.isabs(default_ieb_path):

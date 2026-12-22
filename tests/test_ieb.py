@@ -54,12 +54,6 @@ async def test_create_relative_path():
     assert "temperature" in ieb.get_categories()
 
 
-@pytest.mark.xfail(
-    reason="IEB.create() without a path reads config['files']['ieb_config'], "
-    "which is not defined in the site configuration (evaluates to None) and "
-    "raises TypeError; the IEB configuration is in config['ieb']['config'].",
-    strict=True,
-)
 async def test_create_default():
     assert isinstance(IEB.create(), IEB)
 
