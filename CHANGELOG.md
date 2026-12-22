@@ -26,6 +26,9 @@
 - [#268](https://github.com/sdss/jaeger/pull/268):
   - Deadlock resolution with `force=True` never ended if the deadlocks could not be resolved. It now returns the deadlocked trajectory once the retries are exhausted (see [#224](https://github.com/sdss/jaeger/issues/224)).
   - `decollide()` always raised `Failed decolliding grid` after a successful `decollideGrid()` fallback (see [#225](https://github.com/sdss/jaeger/issues/225)).
+- [#269](https://github.com/sdss/jaeger/pull/269):
+  - Trajectories loaded from JSON files failed to send because their positioner IDs were not converted to integers, which broke `jaeger trajectory` and `goto --from-file` with JSON files (see [#226](https://github.com/sdss/jaeger/issues/226)).
+  - `FPS.send_command()` raised `KeyError` instead of `JaegerError` for positioners that are not connected (see [#227](https://github.com/sdss/jaeger/issues/227)).
 
 ### ⚙️ Engineering
 
