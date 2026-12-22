@@ -455,9 +455,9 @@ class JaegerCAN[Bus_co: "BusABC"]:
     def print_profiles() -> list[str]:
         """Prints interface profiles and returns a list of profile names."""
 
-        pprint.pprint(config["interfaces"])
+        pprint.pprint(config["profiles"])
 
-        return list(config["interfaces"].keys())
+        return list(config["profiles"].keys())
 
 
 CANNET_ERRORS = {

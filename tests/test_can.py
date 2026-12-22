@@ -283,12 +283,6 @@ async def test_create_profile_and_interface_type(virtual_profile, fake_interface
         jcan.stop()
 
 
-@pytest.mark.xfail(
-    reason="JaegerCAN.print_profiles() reads config['interfaces'], which does "
-    "not exist (returns None); the profiles are in config['profiles'].",
-    raises=AttributeError,
-    strict=True,
-)
 def test_print_profiles():
     assert JaegerCAN.print_profiles() == list(config["profiles"])
 
