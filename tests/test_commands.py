@@ -454,12 +454,6 @@ async def test_get_temperature():
     assert command.get_temperatures() == {1: 100, 2: 100}
 
 
-@pytest.mark.xfail(
-    reason="GetTemperature.get_replies() calls itself instead of "
-    "get_temperatures(), causing infinite recursion.",
-    raises=RecursionError,
-    strict=True,
-)
 async def test_get_temperature_get_replies():
     command = start(GetTemperature(1))
     await command.process_reply(make_reply(command, 1, data=int_to_bytes(100)))
@@ -467,11 +461,6 @@ async def test_get_temperature_get_replies():
     assert command.get_replies() == {1: 100}
 
 
-@pytest.mark.xfail(
-    reason="GetTemperature.get_temperatures() reads the data of the first "
-    "reply (self.replies[0]) for every positioner.",
-    strict=True,
-)
 async def test_get_temperature_multiple_positioners():
     command = start(GetTemperature([1, 2]))
 
@@ -486,11 +475,6 @@ async def test_get_temperature_multiple_positioners():
     assert command.get_temperatures() == {1: 100, 2: 200}
 
 
-@pytest.mark.xfail(
-    reason="SwitchLEDOff.command_id is CommandID.SWITCH_LED_ON instead of "
-    "CommandID.SWITCH_LED_OFF.",
-    strict=True,
-)
 def test_switch_led_off_command_id():
     assert SwitchLEDOff.command_id == CommandID.SWITCH_LED_OFF
 

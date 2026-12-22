@@ -146,7 +146,7 @@ class GetTemperature(Command):
     safe = True
 
     def get_replies(self) -> dict[int, int]:
-        return self.get_replies()
+        return self.get_temperatures()
 
     def get_temperatures(self) -> dict[int, int]:
         """Returns the temperature in Celsius.
@@ -160,7 +160,7 @@ class GetTemperature(Command):
         temperatures = {}
 
         for reply in self.replies:
-            data = self.replies[0].data
+            data = reply.data
             rawT = bytes_to_int(data, dtype="u4")  # Raw temperature
             temperatures[reply.positioner_id] = rawT
 
@@ -176,9 +176,9 @@ class SwitchLEDOn(Command):
 
 
 class SwitchLEDOff(Command):
-    """Switched the positioner LED on."""
+    """Switches the positioner LED off."""
 
-    command_id = CommandID.SWITCH_LED_ON
+    command_id = CommandID.SWITCH_LED_OFF
     broadcastable = False
     safe = True
 
