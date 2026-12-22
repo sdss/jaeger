@@ -119,7 +119,7 @@ fvc:
   target_90_percentile: 30.0
   target_distance: 5
   max_fvc_iterations: 2
-  centroid_method: zbplus2
+  centroid_method: sep
   check_rotator: true
   rot_ref_angle: null
   k: 1.0

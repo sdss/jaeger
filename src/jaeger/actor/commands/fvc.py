@@ -122,17 +122,7 @@ async def expose(
 )
 @click.option(
     "--centroid-method",
-    type=click.Choice(
-        [
-            "nudge",
-            "simple",
-            "winpos",
-            "sep",
-            "zbplus",
-            "zbplus2",
-            "zbminus",
-        ]
-    ),
+    type=click.Choice(["sep", "flex", "winpos"]),
     help="The centroid method used to extract sources.",
 )
 @click.option(

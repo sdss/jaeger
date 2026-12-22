@@ -69,6 +69,11 @@ def get_data_from_proc_fimg(path: pathlib.Path):
     return fd, off.sort("positioner_id")
 
 
+FVC_PROCESSING_SEP = (
+    pathlib.Path(__file__).parent / "data" / "fvc_processing_sep.parquet"
+)
+
+
 @pytest.fixture()
 def get_fimg_paths():
     """Returns the paths of the fimg, proc-fimg file and calibration fimg."""
@@ -95,11 +100,6 @@ async def test_get_fibre_data_fcam(get_fimg_paths: Sequence[pathlib.Path]):
     assert fibre_data["assigned"].dtype == polars.Boolean
 
 
-@pytest.mark.xfail(
-    reason="The reference data uses the 'nudge' centroid method, which coordio "
-    "no longer supports, and coordio's inverse kinematics fail with the current "
-    "numpy when called from FVCTransform.fit().",
-)
 async def test_fvc_processing(
     get_fimg_paths: Sequence[pathlib.Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -149,7 +149,7 @@ async def test_fvc_processing(
         fimf_path,
         positioner_coords,
         fibre_data=fibre_data,
-        centroid_method="nudge",
+        centroid_method="sep",
         rot_ref_angle=135.4,
         polids=numpy.arange(33).tolist(),
     )
@@ -164,25 +164,46 @@ async def test_fvc_processing(
         .sort("positioner_id")
     )
 
-    numpy.testing.assert_allclose(
-        fvc_met_fdata["xwok_measured"].to_numpy(),
-        measured["xwok_measured"].to_numpy(),
-        atol=1e-5,
+    # The reference proc- image was processed with the "nudge" centroid method,
+    # which coordio no longer supports. The expected values for "sep" were
+    # generated from the same image. As a sanity check, most metrology fibres
+    # must also agree with the "nudge" reference.
+    expected = polars.read_parquet(FVC_PROCESSING_SEP).sort("positioner_id")
+    assert fvc_met_fdata["positioner_id"].to_list() == (
+        expected["positioner_id"].to_list()
     )
+
+    for column in ["xwok_measured", "ywok_measured"]:
+        numpy.testing.assert_allclose(
+            fvc_met_fdata[column].to_numpy(),
+            expected[column].to_numpy(),
+            atol=1e-5,
+        )
+
+    distance = numpy.hypot(
+        fvc_met_fdata["xwok_measured"].to_numpy()
+        - measured["xwok_measured"].to_numpy(),
+        fvc_met_fdata["ywok_measured"].to_numpy()
+        - measured["ywok_measured"].to_numpy(),
+    )
+    assert (distance < 0.2).sum() >= 495
 
     # Run calculate_offsets()
     fvc.calculate_offsets(reported_positions)
 
     assert fvc.offsets is not None
 
-    offsets_proc = offsets.sort("positioner_id")
     offsets_fvc = fvc.offsets.clone().sort("positioner_id")
-
-    numpy.testing.assert_allclose(
-        offsets_proc["alpha_offset_corrected"].to_numpy(),
-        offsets_fvc["alpha_offset_corrected"].to_numpy(),
-        atol=1e-5,
+    assert offsets_fvc["positioner_id"].to_list() == (
+        expected["positioner_id"].to_list()
     )
+
+    for column in ["alpha_offset_corrected", "beta_offset_corrected"]:
+        numpy.testing.assert_allclose(
+            offsets_fvc[column].to_numpy(),
+            expected[column].to_numpy(),
+            atol=1e-5,
+        )
 
     # Write confSummaryF
     # We set a configuration because it's needed, but which one should not matter.
