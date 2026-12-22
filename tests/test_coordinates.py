@@ -280,16 +280,15 @@ def test_wok_positioner_invalid_fibre_type(function):
         function(hole_id, "APO", "BAD", 0.0, 0.0)
 
 
-@pytest.mark.xfail(
-    reason="get_hole_orient() calls itself instead of coordio's getHoleOrient "
-    "(target/coordinates.py:423) and raises RecursionError.",
-    strict=True,
-)
 def test_get_hole_orient():
     hole_id = get_wok_data("APO")[0, "holeID"]
 
     result = get_hole_orient("APO", hole_id)
-    numpy.testing.assert_allclose(result, getHoleOrient("APO", hole_id))
+    expected = getHoleOrient("APO", hole_id)
+
+    assert len(result) == len(expected)
+    for res, exp in zip(result, expected):
+        numpy.testing.assert_allclose(res.astype(float), exp.astype(float))
 
 
 # --- apply_proper_motions ----------------------------------------------------------
