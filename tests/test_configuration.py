@@ -487,12 +487,6 @@ async def test_get_paths_deadlocks_force(
     assert len(get_path_pair.calls) <= 3  # type: ignore
 
 
-@pytest.mark.xfail(
-    reason="update_coordinates_from_robot_grid(positioner_ids=None) reads a "
-    "non-existent 'positioner_ids' column (target/configuration.py:594) and raises "
-    "ColumnNotFoundError.",
-    strict=True,
-)
 def test_update_coordinates_from_robot_grid_all(configuration: Configuration):
     configuration.update_coordinates_from_robot_grid()
     assert not configuration.fibre_data["on_target"].any()

@@ -592,7 +592,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         """
 
         if positioner_ids is None:
-            positioner_ids = self.fibre_data["positioner_ids"].unique().to_list()
+            positioner_ids = self.fibre_data["positioner_id"].unique().to_list()
 
         n_positioners = len(positioner_ids)
         if n_positioners > 0:
