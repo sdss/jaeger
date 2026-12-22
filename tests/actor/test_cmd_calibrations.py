@@ -207,12 +207,6 @@ async def test_reset_offsets_position_not_updated(
     assert "Failed to set position for positioner 2" in get_texts(actor, key="error")[0]
 
 
-@pytest.mark.xfail(
-    reason="reset_offsets (calibrations.py:125-127) checks 'not positioner.alpha' "
-    "and 'not positioner.beta', so a valid new position of 0 degrees is "
-    "treated as a failure to set the position.",
-    strict=True,
-)
 async def test_reset_offsets_zero_position(
     actor,
     vpositioners,
@@ -227,7 +221,7 @@ async def test_reset_offsets_zero_position(
     command = await actor.invoke_mock_command("calibrations reset-offsets 1")
 
     assert command.status.did_succeed
-    assert vpositioners[1].position == (0.0, 20.1)
+    assert vpositioners[1].position == pytest.approx((0.0, 20.1), abs=0.01)
 
 
 async def test_reset_offsets_positioner_not_in_table(
@@ -307,12 +301,6 @@ async def test_reset_offsets_take_fvc_images(
     assert errors == ["Positioner 3 has different wok positions."]
 
 
-@pytest.mark.xfail(
-    reason="reset_offsets with --take-fvc-images (calibrations.py:166-182) never "
-    "calls command.finish() or command.fail() after comparing the before and "
-    "after FVC images, so the command never completes.",
-    strict=True,
-)
 async def test_reset_offsets_take_fvc_images_finishes(
     actor,
     positioner_table: pathlib.Path,

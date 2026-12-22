@@ -128,12 +128,6 @@ async def test_enable_permanently_disabled(actor, disabled_config, pid):
     assert actor.fps[pid].disabled is True
 
 
-@pytest.mark.xfail(
-    reason="disable.py enable(): 'permanently_disabled' is not copied before "
-    "extending it with the offline positioners, so the command appends the "
-    "offline positioner IDs to config['fps']['disabled_positioners'].",
-    strict=True,
-)
 async def test_enable_does_not_modify_config(actor, disabled_config):
     actor.fps[1].disabled = True
 
