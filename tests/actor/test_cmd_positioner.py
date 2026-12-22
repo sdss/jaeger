@@ -329,20 +329,13 @@ async def test_speed_fails(actor, mocker):
 # initialise
 
 
-@pytest.mark.xfail(
-    reason="positioner.py initialise(): calls Positioner.initialise("
-    "initialise_datums=...) but Positioner.initialise() does not accept that "
-    "argument, so the command always fails with TypeError.",
-    strict=True,
-)
-@pytest.mark.parametrize("datums", [False, True])
-async def test_initialise(actor, mocker, datums):
+async def test_initialise(actor, mocker):
     initialise = mocker.spy(actor.fps[1], "initialise")
 
-    command = await invoke(actor, "initialise 1" + (" --datums" if datums else ""))
+    command = await invoke(actor, "initialise 1")
     assert command.status.did_succeed
 
-    initialise.assert_called_once_with(initialise_datums=datums)
+    initialise.assert_called_once_with()
 
 
 async def test_initialise_unknown_positioner(actor):
@@ -524,12 +517,6 @@ async def test_trajectory(actor, vpositioners, folded, no_sync_line, trajectory_
     assert vpositioners[1].position == pytest.approx((12, 172), abs=0.01)
 
 
-@pytest.mark.xfail(
-    reason="positioner.py trajectory(): move_time is output as a string "
-    "(f'{trajectory.move_time:.2f}') but the schema defines it as a number, so "
-    "the reply fails validation and move_time is never emitted.",
-    strict=True,
-)
 async def test_trajectory_move_time(actor, folded, no_sync_line, trajectory_yaml):
     command = await invoke(actor, f"trajectory {trajectory_yaml}")
     assert command.status.did_succeed
@@ -633,12 +620,6 @@ async def test_hall_led(actor, mocker, command_str, can_command):
     send_command.assert_any_call(can_command, positioner_ids=(1, 2))
 
 
-@pytest.mark.xfail(
-    reason="positioner.py hall/led commands: with no positioner IDs click passes an "
-    "empty tuple, not None, so the 'positioner_id is None' fallback to all the "
-    "positioners never applies and the CAN command is sent to no positioners.",
-    strict=True,
-)
 @pytest.mark.parametrize(
     "command_str,can_command",
     [

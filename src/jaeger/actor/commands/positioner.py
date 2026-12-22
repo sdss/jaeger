@@ -238,12 +238,7 @@ async def speed(command, fps, positioner_id, alpha, beta, all):
 
 @jaeger_parser.command()
 @click.argument("POSITIONER-ID", type=int, nargs=-1)
-@click.option(
-    "--datums",
-    is_flag=True,
-    help="If set, initialises the datums.",
-)
-async def initialise(command, fps, positioner_id, datums=False):
+async def initialise(command, fps, positioner_id):
     """Initialises positioners."""
 
     if not check_positioners(positioner_id, command, fps):
@@ -251,7 +246,7 @@ async def initialise(command, fps, positioner_id, datums=False):
 
     tasks = []
     for pid in positioner_id:
-        tasks.append(fps.positioners[pid].initialise(initialise_datums=datums))
+        tasks.append(fps.positioners[pid].initialise())
 
     result = await clu.as_complete_failer(tasks)
 
@@ -424,7 +419,7 @@ async def trajectory(command, fps, path):
         command.debug(text=f"trajectory sent in {trajectory.data_send_time:.2f} s.")
         command.info(
             text=f"move will take {trajectory.move_time:.2f} s",
-            move_time=f"{trajectory.move_time:.2f}",
+            move_time=round(trajectory.move_time, 2),
         )
 
         await trajectory.start()
@@ -447,7 +442,7 @@ def hall():
 async def on(command, fps, positioner_id):
     """Turns the hall sensor on."""
 
-    if positioner_id is None:
+    if not positioner_id:
         positioner_id = list(fps.positioners.keys())
 
     if not check_positioners(positioner_id, command, fps, initialised=False):
@@ -467,7 +462,7 @@ async def on(command, fps, positioner_id):
 async def off(command, fps, positioner_id):
     """Turns the hall sensor off."""
 
-    if positioner_id is None:
+    if not positioner_id:
         positioner_id = list(fps.positioners.keys())
 
     if not check_positioners(positioner_id, command, fps, initialised=False):
@@ -489,7 +484,7 @@ def led():
 async def led_on(command, fps, positioner_id):
     """Turns the LED on."""
 
-    if positioner_id is None:
+    if not positioner_id:
         positioner_id = list(fps.positioners.keys())
 
     if not check_positioners(positioner_id, command, fps, initialised=False):
@@ -506,7 +501,7 @@ async def led_on(command, fps, positioner_id):
 async def led_off(command, fps, positioner_id):
     """Turns the LED off."""
 
-    if positioner_id is None:
+    if not positioner_id:
         positioner_id = list(fps.positioners.keys())
 
     if not check_positioners(positioner_id, command, fps, initialised=False):
