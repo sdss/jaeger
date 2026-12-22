@@ -865,12 +865,6 @@ async def test_load_execute(actor, actor_fps: ActorMockFPS, create_async):
     assert actor_fps.trajectory_mock.call_args.args[0] is configuration.from_destination
 
 
-@pytest.mark.xfail(
-    reason="When 'configuration load --execute' fails to execute the configuration, "
-    "load returns without failing or finishing the command "
-    "(actor/commands/configuration.py:518-522) so the command never finishes.",
-    strict=True,
-)
 async def test_load_execute_fails(actor, actor_fps: ActorMockFPS, create_async):
     actor_fps.trajectory_mock.side_effect = TrajectoryError("collision")
 
@@ -1402,12 +1396,6 @@ async def test_dither_no_configuration(actor):
     assert "A configuration must first be loaded" in replies_text(actor)
 
 
-@pytest.mark.xfail(
-    reason="'configuration dither' calls command.fail() when the execution fails but "
-    "does not return (actor/commands/configuration.py:944-947), so the dithered "
-    "configuration is marked as executed.",
-    strict=True,
-)
 async def test_dither_execute_fails(actor, actor_fps: ActorMockFPS, new_configuration):
     parent = new_configuration(ingest=True)
     actor_fps.configuration = parent

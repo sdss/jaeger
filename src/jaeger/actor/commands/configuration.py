@@ -516,10 +516,7 @@ async def load(
     if execute and not from_positions:
         cmd = await command.send_command("jaeger", "configuration execute")
         if cmd.status.did_fail:
-            if cmd.status.is_done:
-                return
-            else:
-                return cmd.fail("Failed executing configuration.")
+            return command.fail("Failed executing configuration.")
 
     fps._preloaded_configuration = None
     command.debug(design_preloaded=-999)
@@ -942,7 +939,7 @@ async def dither(
     command.info("Executing dithered configuration.")
     execute_cmd = await command.send_command("jaeger", "configuration execute")
     if execute_cmd.status.did_fail:
-        command.fail("Failed executing configuration.")
+        return command.fail("Failed executing configuration.")
 
     fps.configuration.executed = True
 
