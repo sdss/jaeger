@@ -291,7 +291,7 @@ class AlertsBot(BaseBot):
         # the alarm but next time that _check_gfa() is called it will refresh
         # the keywords.
         for gfa_id in range(1, 7):
-            relay_status = await self.ieb.read_device(f"GFA{gfa_id}")
+            relay_status = (await self.ieb.read_device(f"GFA{gfa_id}"))[0]
             if relay_status == "open":
                 self._gfa_alerts.pop(f"gfa{gfa_id}", None)
 

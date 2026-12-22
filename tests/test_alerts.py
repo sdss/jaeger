@@ -293,12 +293,6 @@ async def test_check_ieb_critical(
     relay_open.assert_not_called()
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_ieb compares the (value, units) tuple returned by "
-    "IEB.read_device() to 'open' so GFA alerts are never cleared when the "
-    "camera is powered off.",
-    strict=True,
-)
 async def test_check_ieb_clears_gfa_alerts_if_off(
     bot: AlertsBot,
     readings: FakeReadings,
