@@ -60,7 +60,10 @@ class AsyncQueue(asyncio.Queue):
             while True:
                 item = await self.get()
                 if callback:
-                    loop.call_soon_threadsafe(callback, item)
+                    if inspect.iscoroutinefunction(callback):
+                        asyncio.run_coroutine_threadsafe(callback(item), loop)
+                    else:
+                        loop.call_soon_threadsafe(callback, item)
 
         super().__init__()
 
