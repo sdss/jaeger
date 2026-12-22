@@ -15,7 +15,7 @@ from typing import ClassVar
 import pytest
 
 from jaeger.actor.commands.home import check_positions
-from jaeger.exceptions import TrajectoryError
+from jaeger.exceptions import FPSLockedError, TrajectoryError
 
 
 pytestmark = [pytest.mark.usefixtures("vpositioners"), pytest.mark.asyncio]
@@ -218,10 +218,18 @@ async def test_home_alpha_not_folded(actor, mock_home, mock_goto):
     mock_goto.assert_not_called()
 
 
+@pytest.mark.parametrize("error", [TrajectoryError, FPSLockedError])
 @pytest.mark.parametrize("fail_call", [0, 1])
-async def test_home_alpha_goto_fails(actor, folded, mock_home, mock_goto, fail_call):
+async def test_home_alpha_goto_fails(
+    actor,
+    folded,
+    mock_home,
+    mock_goto,
+    fail_call,
+    error,
+):
     side_effect = [None, None]
-    side_effect[fail_call] = TrajectoryError("collision")
+    side_effect[fail_call] = error("collision")
     mock_goto.side_effect = side_effect
 
     command = await invoke(actor, "home alpha")
@@ -371,8 +379,16 @@ async def test_home_beta_unwind_fails(actor, folded, mock_home, mock_goto, mock_
     assert homed_pids(mock_home, alpha=False) == [1, 2, 3, 4, 5]
 
 
-async def test_home_beta_goto_fails(actor, folded, mock_home, mock_goto, mock_kaiju):
-    mock_goto.side_effect = TrajectoryError("collision")
+@pytest.mark.parametrize("error", [TrajectoryError, FPSLockedError])
+async def test_home_beta_goto_fails(
+    actor,
+    folded,
+    mock_home,
+    mock_goto,
+    mock_kaiju,
+    error,
+):
+    mock_goto.side_effect = error("collision")
 
     command = await invoke(actor, "home beta")
     assert command.status.did_fail

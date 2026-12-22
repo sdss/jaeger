@@ -1104,12 +1104,6 @@ async def test_execute_trajectory_fails(actor, actor_fps: ActorMockFPS):
     assert configuration.executed is False
 
 
-@pytest.mark.xfail(
-    reason="'configuration execute' calls command.fail() when the FPS is locked "
-    "but does not return (actor/commands/configuration.py:774-775), so the "
-    "trajectory is still sent.",
-    strict=True,
-)
 async def test_execute_locked(actor, actor_fps: ActorMockFPS):
     configuration = ManualConfiguration.create_from_positions(
         "APO",
@@ -1613,12 +1607,6 @@ async def test_random_trajectory_fails(
     assert random_configuration.return_value.executed is False
 
 
-@pytest.mark.xfail(
-    reason="'configuration random' calls command.fail() when the FPS is locked but "
-    "does not return (actor/commands/configuration.py:1056-1057), so the random "
-    "trajectory is still sent.",
-    strict=True,
-)
 async def test_random_locked(actor, actor_fps: ActorMockFPS, random_configuration):
     actor_fps._locked = True
 

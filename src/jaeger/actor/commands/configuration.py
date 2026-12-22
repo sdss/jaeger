@@ -772,7 +772,7 @@ async def execute(command: Command[JaegerActor], fps: FPS):
     """Executes a configuration trajectory (folded to targets)."""
 
     if fps.locked:
-        command.fail(error="The FPS is locked.")
+        return command.fail(error="The FPS is locked.")
 
     if fps.configuration is None:
         return command.fail(error="A configuration must first be loaded.")
@@ -1054,7 +1054,7 @@ async def random(
     """Executes a random, valid configuration."""
 
     if fps.locked:
-        command.fail(error="The FPS is locked.")
+        return command.fail(error="The FPS is locked.")
 
     command.debug(text="Checking that all positioners are folded.")
 

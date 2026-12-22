@@ -168,12 +168,6 @@ async def test_unwind_trajectory_fails(actor, mocker, mock_unwind):
     assert "Trajectory failed with error: collision" in get_errors(actor)[0]
 
 
-@pytest.mark.xfail(
-    reason="unwind.py unwind_command(): 'command.fail()' is not returned when "
-    "the FPS is locked, so the command coroutine keeps running after failing "
-    "and calculates and sends the unwind trajectory.",
-    strict=True,
-)
 async def test_unwind_locked(actor, mocker, mock_unwind):
     actor.fps._locked = True
     send_trajectory = mocker.patch.object(actor.fps, "send_trajectory")
@@ -230,12 +224,6 @@ async def test_explode_trajectory_fails(actor, mocker, mock_explode):
     assert "Trajectory failed with error: collision" in get_errors(actor)[0]
 
 
-@pytest.mark.xfail(
-    reason="unwind.py explode_command(): 'command.fail()' is not returned when "
-    "the FPS is locked, so the command coroutine keeps running after failing "
-    "and calculates and sends the explode trajectory.",
-    strict=True,
-)
 async def test_explode_locked(actor, mocker, mock_explode):
     actor.fps._locked = True
     send_trajectory = mocker.patch.object(actor.fps, "send_trajectory")
