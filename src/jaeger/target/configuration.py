@@ -529,8 +529,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                     if force is False:
                         raise TrajectoryError(msg)
 
-                    else:
-                        self.log(msg, level=logging.WARNING, to_command=False)
+                    # With force=True, return the deadlocked trajectory.
+                    self.log(msg, level=logging.WARNING, to_command=False)
+                    break
 
                 # Replace one of the deadlocked robots with a random new position.
                 # TODO: maybe not call setXYUniform and do a small offset.

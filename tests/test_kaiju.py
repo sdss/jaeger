@@ -297,12 +297,6 @@ def test_decollide_fallback_fails():
         decollide(fake, decollide_grid_fallback=True)  # type: ignore
 
 
-@pytest.mark.xfail(
-    reason="kaiju.decollide checks 'getCollidedRobotList() is not False' after "
-    "the decollideGrid() fallback, but getCollidedRobotList() returns a list, so "
-    "a successful fallback always raises 'Failed decolliding grid'.",
-    strict=True,
-)
 def test_decollide_fallback_succeeds():
     fake = FakeGrid(collided=[1, 2])
 
