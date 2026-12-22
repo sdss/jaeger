@@ -44,6 +44,7 @@
   - Commands to specific positioners that could not be sent, because the UID pool was empty or because of an error, were dropped and never finished. They now fail (see [#248](https://github.com/sdss/jaeger/issues/248)).
   - CAN@net device error messages were never parsed (see [#253](https://github.com/sdss/jaeger/issues/253)).
   - `JaegerCAN.print_profiles()` read a configuration key that does not exist (see [#255](https://github.com/sdss/jaeger/issues/255)).
+- [#280](https://github.com/sdss/jaeger/pull/280): `JaegerCAN.create()` silently ignored `interface_type` when a profile was also given. It now raises a `JaegerCANError`, as documented (see [#254](https://github.com/sdss/jaeger/issues/254)).
 
 ### ⚙️ Engineering
 
