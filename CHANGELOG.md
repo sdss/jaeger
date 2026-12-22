@@ -46,6 +46,12 @@
   - `JaegerCAN.print_profiles()` read a configuration key that does not exist (see [#255](https://github.com/sdss/jaeger/issues/255)).
 - [#280](https://github.com/sdss/jaeger/pull/280): `JaegerCAN.create()` silently ignored `interface_type` when a profile was also given. It now raises a `JaegerCANError`, as documented (see [#254](https://github.com/sdss/jaeger/issues/254)).
 - [#282](https://github.com/sdss/jaeger/pull/282): `Positioner.update_position()` raised `KeyError` instead of `PositionerError` when `GET_ACTUAL_POSITION` timed out (see [#281](https://github.com/sdss/jaeger/issues/281)).
+- [#273](https://github.com/sdss/jaeger/pull/273):
+  - `configuration load --execute` never finished if the execution failed, and `configuration dither` marked the configuration as executed after a failed execution (see [#233](https://github.com/sdss/jaeger/issues/233) and [#234](https://github.com/sdss/jaeger/issues/234)).
+  - `calibrations reset-offsets --take-fvc-images` never finished, and a new position of 0 degrees was reported as a failure (see [#239](https://github.com/sdss/jaeger/issues/239) and [#240](https://github.com/sdss/jaeger/issues/240)).
+  - `enable` modified `config['fps']['disabled_positioners']` (see [#241](https://github.com/sdss/jaeger/issues/241)).
+  - `positioner initialise` always failed. The `--datums` option, which has had no effect since [#92](https://github.com/sdss/jaeger/pull/92), is removed (see [#235](https://github.com/sdss/jaeger/issues/235)).
+  - `hall` and `led` without positioner IDs did nothing, `trajectory` emitted `move_time` as a string, and `debug` without a subcommand never finished (see [#236](https://github.com/sdss/jaeger/issues/236), [#237](https://github.com/sdss/jaeger/issues/237), and [#238](https://github.com/sdss/jaeger/issues/238)).
 
 ### ⚙️ Engineering
 
