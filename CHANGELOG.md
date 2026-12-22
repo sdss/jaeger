@@ -29,6 +29,7 @@
 - [#269](https://github.com/sdss/jaeger/pull/269):
   - Trajectories loaded from JSON files failed to send because their positioner IDs were not converted to integers, which broke `jaeger trajectory` and `goto --from-file` with JSON files (see [#226](https://github.com/sdss/jaeger/issues/226)).
   - `FPS.send_command()` raised `KeyError` instead of `JaegerError` for positioners that are not connected (see [#227](https://github.com/sdss/jaeger/issues/227)).
+- [#270](https://github.com/sdss/jaeger/pull/270): Creating a `ManualConfiguration` with a `field_centre` always failed with a `ValueError` (see [#215](https://github.com/sdss/jaeger/issues/215)).
 
 ### ⚙️ Engineering
 
