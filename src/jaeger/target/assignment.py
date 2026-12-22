@@ -542,7 +542,7 @@ class ManualAssignment(BaseAssignment):
 
         assert self.site.time
 
-        if self.field_centre:
+        if self.field_centre is not None:
             icrs_bore = ICRS([self.field_centre])
             self.boresight = Observed(
                 icrs_bore,

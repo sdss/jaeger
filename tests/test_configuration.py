@@ -27,6 +27,7 @@ import pandas
 import polars
 import pytest
 
+from coordio import ICRS
 from sdssdb.peewee.sdss5db import opsdb
 from sdsstools import yanny
 
@@ -1010,6 +1011,37 @@ def test_manual_configuration_summary(folded_fps: MockFPS, sdsscore: pathlib.Pat
     assert summary["robostrategy_run"] == "NA"
     assert numpy.all(summary["FIBERMAP"]["catalogid"] == -999)
     assert numpy.all(summary["FIBERMAP"]["firstcarton"] == "")
+
+
+def test_manual_configuration_field_centre(folded_fps: MockFPS):
+    field_centre = (194.06, 37.92)
+
+    manual = ManualConfiguration(
+        _manual_positions(),
+        "APO",
+        fps=folded_fps,
+        field_centre=field_centre,
+    )
+
+    # Recompute at a time at which the field transits at APO, so that the
+    # observed boresight is well above the horizon.
+    manual.recompute_coordinates(epoch=2461114.8528)
+
+    boresight = manual.assignment.boresight
+    assert boresight is not None
+    assert boresight[0, 0] > 80  # Altitude
+    numpy.testing.assert_allclose(ICRS(boresight)[0], field_centre, atol=1e-4)
+
+    ra = manual.fibre_data["ra_epoch"].to_numpy()
+    dec = manual.fibre_data["dec_epoch"].to_numpy()
+    assert numpy.isfinite(ra).all() and numpy.isfinite(dec).all()
+
+    # All the fibres are within the FPS field of view.
+    ra0, dec0 = numpy.radians(field_centre)
+    cos_sep = numpy.sin(dec0) * numpy.sin(numpy.radians(dec)) + numpy.cos(
+        dec0
+    ) * numpy.cos(numpy.radians(dec)) * numpy.cos(numpy.radians(ra) - ra0)
+    assert numpy.degrees(numpy.arccos(numpy.clip(cos_sep, -1, 1))).max() < 1.6
 
 
 # --- Design ----------------------------------------------------------------------
