@@ -178,6 +178,10 @@ class Positioner(StatusMixIn):
                 self.alpha = self.beta = None
                 raise PositionerError("failed updating position")
 
+            if command.status.timed_out:
+                self.alpha = self.beta = None
+                raise PositionerError("timed out updating position")
+
             try:
                 position = command.get_positions()[self.positioner_id]
             except ValueError:
