@@ -18,11 +18,6 @@ from jaeger import __version__, config
 pytestmark = [pytest.mark.usefixtures("vpositioners"), pytest.mark.asyncio]
 
 
-@pytest.mark.xfail(
-    reason="debug.py: the 'debug' group (invoke_without_command=True) returns "
-    "without finishing the command, so 'jaeger debug' never completes.",
-    strict=True,
-)
 async def test_debug_no_subcommand(actor):
     command = actor.invoke_mock_command("debug")
 
@@ -32,7 +27,8 @@ async def test_debug_no_subcommand(actor):
         command.set_status("f")  # Finish the command to avoid a dangling future.
         raise
 
-    assert command.status.did_succeed
+    # Like the other command groups, a missing subcommand fails with the usage.
+    assert command.status.did_fail
 
 
 @pytest.mark.parametrize("config_file", [None, "/path/to/jaeger.yml"])

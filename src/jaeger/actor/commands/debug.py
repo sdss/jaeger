@@ -14,11 +14,9 @@ from . import jaeger_parser
 __all__ = ["debug"]
 
 
-@jaeger_parser.group(invoke_without_command=True)
+@jaeger_parser.group()
 def debug():
     """Debug and engineering tools."""
-
-    return
 
 
 @debug.command("info")
