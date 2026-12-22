@@ -162,16 +162,6 @@ async def test_command_data_formats():
         GetStatus(1, data="data")  # type: ignore
 
 
-CMD_ERROR_XFAIL = pytest.mark.xfail(
-    reason="Command.__init__ raises CommandError before command_uid is set, "
-    "and CommandError.__init__ inspects the caller's 'self' and reads "
-    "command.command_uid, so an AttributeError is raised instead.",
-    raises=AttributeError,
-    strict=True,
-)
-
-
-@CMD_ERROR_XFAIL
 async def test_command_broadcast_multiple_data_packets():
     with pytest.raises(CommandError, match="single data packet"):
         GetStatus(0, data=[bytearray(b"\x01"), bytearray(b"\x02")])
@@ -185,7 +175,6 @@ async def test_command_broadcast_data():
     assert command._n_replies is None
 
 
-@CMD_ERROR_XFAIL
 async def test_command_broadcast_negative_timeout_fails():
     with pytest.raises(CommandError, match="timeout is required"):
         GetStatus(0, timeout=-1)

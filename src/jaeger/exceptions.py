@@ -91,7 +91,8 @@ class CommandError(JaegerError):
 
         if command:
             c_name = command.name
-            c_uid = command.command_uid
+            # command_uid is not set yet if raised from Command.__init__().
+            c_uid = getattr(command, "command_uid", None)
             message = f"({c_name}, {c_uid!s}): {message}"
 
         super().__init__(message)
