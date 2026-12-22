@@ -11,10 +11,9 @@ from __future__ import annotations
 from functools import wraps
 from glob import glob
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import peewee
-import polars
 from astropy import table
 from astropy.io import fits
 
@@ -209,19 +208,18 @@ def load_fields(
         robostrategy=True,
     )
 
-    hole_ids = polars.DataFrame(
-        list(
-            targetdb.Hole.select(
-                targetdb.Hole.pk,
-                targetdb.Hole.holeid,
-                targetdb.Observatory.label,
-            )
-            .join(targetdb.Observatory)
-            .where(targetdb.Hole.holeid.is_null(False))
-            .tuples()
-        ),
-        schema=["pk", "holeid", "observatory"],
-    ).sort("holeid")
+    # Map (observatory, holeID) to the hole primary key.
+    hole_rows: list[Any] = list(
+        targetdb.Hole.select(
+            targetdb.Hole.pk,
+            targetdb.Hole.holeid,
+            targetdb.Observatory.label,
+        )
+        .join(targetdb.Observatory)
+        .where(targetdb.Hole.holeid.is_null(False))
+        .tuples()
+    )
+    hole_pks = {(obs, holeid): pk for pk, holeid, obs in hole_rows}
 
     for file_ in files:
         hdul = fits.open(file_)
@@ -293,9 +291,13 @@ def load_fields(
 
             ft2 = exp_data["fiberType_2"]
 
-            obs_holes = hole_ids.filter(polars.col.observation == observatory)
-            holes_filter = obs_holes.filter(polars.col.holeid.is_in(holeIDs))
-            holeid_pk_exp = holes_filter["pk"].to_list()
+            # Preserve the order of the holeIDs in the file.
+            missing = [hid for hid in holeIDs if (observatory, hid) not in hole_pks]
+            if len(missing) > 0:
+                raise ValueError(
+                    f"holeIDs not found in targetdb for {observatory}: {missing}."
+                )
+            holeid_pk_exp = [hole_pks[(observatory, hid)] for hid in holeIDs]
 
             insert_data += [
                 {

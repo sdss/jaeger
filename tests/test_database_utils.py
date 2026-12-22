@@ -320,13 +320,6 @@ def test_load_fields_no_files(mock_targetdb, tmp_path: pathlib.Path):
         load_fields("test", pattern=str(tmp_path / "*.fits"))
 
 
-@pytest.mark.xfail(
-    reason="load_fields() filters the holes by a non-existent 'observation' column "
-    "instead of 'observatory' (utils/database.py:285), so it always raises "
-    "ColumnNotFoundError. Also, the hole_pk values are taken in holeid order, not "
-    "in the order of the holeIDs in the file (utils/database.py:286-294).",
-    strict=True,
-)
 @pytest.mark.parametrize("sequential_field,field_id", [(False, 12345), (True, 1000)])
 def test_load_fields(
     mock_targetdb,
@@ -355,3 +348,13 @@ def test_load_fields(
     assert [row["carton_to_target_pk"] for row in insert_data] == [1, 2, 3]
     assert [row["instrument_pk"] for row in insert_data] == [0, 1, 0]
     assert all(row["design_id"] == 1000 for row in insert_data)
+
+
+def test_load_fields_missing_hole(mock_targetdb, tmp_path: pathlib.Path):
+    _write_rsfield(tmp_path / "rsFieldAssignments-test-apo-12345.fits")
+
+    tuples = mock_targetdb.Hole.select.return_value.join.return_value
+    tuples.where.return_value.tuples.return_value = [(1, "R0C1", "APO")]
+
+    with pytest.raises(ValueError, match="holeIDs not found"):
+        load_fields("test", pattern=str(tmp_path / "rsFieldAssignments-*.fits"))

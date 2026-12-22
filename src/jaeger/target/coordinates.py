@@ -420,7 +420,7 @@ def icrs_from_positioner_dataframe(
 def get_hole_orient(site: str, hole_id: str):
     """A cached version of ``coordio.defaults.getHoleOrient``."""
 
-    return get_hole_orient(site, hole_id)
+    return getHoleOrient(site, hole_id)
 
 
 def wok_to_positioner(

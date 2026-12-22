@@ -56,6 +56,11 @@
 - [#274](https://github.com/sdss/jaeger/pull/274):
   - The FVC proc- image was not written when the robot grid had paths, and errors in the background task that writes it were not reported (see [#231](https://github.com/sdss/jaeger/issues/231)).
   - `process_fvc_image()` dropped all the fibres when no fibres were assigned and a robot was offline, disabled, or dubious (see [#232](https://github.com/sdss/jaeger/issues/232)).
+- [#277](https://github.com/sdss/jaeger/pull/277):
+  - `update_coordinates_from_robot_grid()` failed when `positioner_ids` was `None`, and `get_hole_orient()` called itself (see [#260](https://github.com/sdss/jaeger/issues/260) and [#261](https://github.com/sdss/jaeger/issues/261)).
+  - `read_confSummary()` with a configuration ID looked in the wrong directory. It now also accepts an `observatory` argument (see [#262](https://github.com/sdss/jaeger/issues/262)).
+  - `create_random_configuration()` dropped options when it retried (see [#263](https://github.com/sdss/jaeger/issues/263)).
+  - `load_fields()` filtered by a column that does not exist and assigned the hole primary keys in the wrong order (see [#264](https://github.com/sdss/jaeger/issues/264)).
 
 ### ⚙️ Engineering
 

@@ -360,13 +360,6 @@ async def test_random_configuration_too_many_deadlocks(
     assert len(path_pair.calls) == 6  # type: ignore
 
 
-@pytest.mark.xfail(
-    reason="When create_random_configuration() retries with a new seed it does not "
-    "pass sea_anemone, max_deadlocks, max_retries, or the extra keyword arguments "
-    "(target/tools.py:182-190 and 239-247), so the retried configuration is not a "
-    "sea anemone.",
-    strict=True,
-)
 async def test_random_configuration_retry_keeps_options(
     folded_fps: MockFPS,
     monkeypatch: pytest.MonkeyPatch,
@@ -381,6 +374,29 @@ async def test_random_configuration_retry_keeps_options(
     )
 
     numpy.testing.assert_allclose(configuration.fibre_data["beta"], 9.0)
+
+
+async def test_random_configuration_retry_unlock_keeps_options(
+    folded_fps: MockFPS,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(tools_mod, "decollide_in_executor", no_decollide)
+    # Deadlocks that cannot be unlocked (1 initial + 1 retry), then success.
+    monkeypatch.setattr(tools_mod, "get_path_pair_in_executor", make_path_pair([2, 2]))
+
+    configuration = await create_random_configuration(
+        folded_fps,
+        seed=1,
+        sea_anemone=True,
+        deadlock_retries=1,
+    )
+
+    numpy.testing.assert_allclose(configuration.fibre_data["beta"], 9.0)
+
+
+def test_read_confSummary_observatory(sdsscore: pathlib.Path):
+    with pytest.raises(FileNotFoundError, match="/lco/summary_files/000XXX/"):
+        read_confSummary(26, observatory="LCO")
 
 
 # --- copy_summary_file -------------------------------------------------------------
@@ -507,12 +523,6 @@ def test_read_confSummary_not_found(tmp_path: pathlib.Path):
         read_confSummary(tmp_path / "confSummary-1.par")
 
 
-@pytest.mark.xfail(
-    reason="read_confSummary() with a configuration ID looks for the file in "
-    "$SDSSCORE_DIR/apo/summary_files/NNNNXX/ (target/tools.py:395-399), but the "
-    "summary files are written in $SDSSCORE_DIR/<obs>/summary_files/NNNXXX/NNNNXX/.",
-    strict=True,
-)
 def test_read_confSummary_configuration_id(sdsscore: pathlib.Path):
     _copy_test_summary(26)
 
