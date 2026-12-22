@@ -394,16 +394,25 @@ def _read_confSummary_raw(path: str | os.PathLike) -> tuple[dict, numpy.ndarray]
 def read_confSummary(
     input: str | pathlib.Path | int,
     flavour: str = "",
+    observatory: str | None = None,
 ) -> tuple[dict, polars.DataFrame]:
-    """Reads a configuration summary file and returns the header and data frame."""
+    """Reads a configuration summary file and returns the header and data frame.
+
+    If ``input`` is a configuration ID, the file is located in ``$SDSSCORE_DIR``
+    for the given ``observatory`` (defaults to the current observatory).
+
+    """
+
+    from jaeger.target.configuration import BaseConfiguration
 
     if isinstance(input, (str, pathlib.Path)):
         path = input
     else:
-        sdsscore_dir = pathlib.Path(os.environ["SDSSCORE_DIR"])
-        summary_files = sdsscore_dir / "apo" / "summary_files"
-        conf_xx = summary_files / f"{int(input / 100):04d}XX"
-        path = conf_xx / f"confSummary{flavour}-{input}.par"
+        path = BaseConfiguration._get_summary_file_path(
+            input,
+            observatory or config["observatory"],
+            flavour,
+        )
 
     if not os.path.exists(str(path)):
         raise FileNotFoundError(f"{path} does not exist.")
