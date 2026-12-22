@@ -314,6 +314,16 @@ class Trajectory:
         else:
             raise TrajectoryError("invalid trajectory data.", self)
 
+        # Positioner IDs are strings when loaded from JSON. Convert them to int.
+        try:
+            pids = [int(pid) for pid in self.trajectories]
+        except (TypeError, ValueError):
+            raise TrajectoryError("Invalid positioner IDs in trajectory.", self)
+
+        if len(set(pids)) != len(pids):
+            raise TrajectoryError("Duplicate positioner trajectories.", self)
+        self.trajectories = dict(zip(pids, self.trajectories.values()))
+
         # List of positioners that failed receiving the trajectory and reason.
         self.failed_positioners: dict[int, str] = {}
 
@@ -374,9 +384,6 @@ class Trajectory:
 
         if len(self.trajectories) == 0:
             raise TrajectoryError("trajectory is empty.", self)
-
-        if len(self.trajectories) != len(numpy.unique(list(self.trajectories))):
-            raise TrajectoryError("Duplicate positioner trajectories.", self)
 
         for pid in self.trajectories:
             trajectory = self.trajectories[pid]

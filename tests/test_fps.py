@@ -906,13 +906,6 @@ async def test_send_command_can_not_started(fps):
         fps.can._started = True
 
 
-@pytest.mark.xfail(
-    reason="FPS.send_command checks whether the commanded positioners are "
-    "disabled (self[pid].disabled) before checking that they are connected, so "
-    "a KeyError is raised instead of 'Some positioners are not connected'.",
-    raises=KeyError,
-    strict=True,
-)
 async def test_send_command_not_connected(fps):
     with pytest.raises(JaegerError, match="Some positioners are not connected"):
         fps.send_command("GET_STATUS", positioner_ids=[1, 100])

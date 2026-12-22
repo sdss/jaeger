@@ -264,12 +264,6 @@ async def test_goto_from_file_kaiju(actor, mocker, trajectory_file):
     assert goto_.call_args.args[1] == {1: (12.0, 172.0)}
 
 
-@pytest.mark.xfail(
-    reason="commands/trajectory.py: Trajectory does not convert the positioner IDs "
-    "loaded from a JSON file (always strings) to int, so sending fails with "
-    "KeyError in fps.positioners[pos_id].",
-    strict=True,
-)
 async def test_goto_from_file_cowboy(actor, vpositioners, folded, trajectory_file):
     command = await invoke(actor, f"goto --go-cowboy --from-file {trajectory_file}")
     assert command.status.did_succeed
@@ -544,12 +538,6 @@ async def test_trajectory_move_time(actor, folded, no_sync_line, trajectory_yaml
     assert any("move_time" in reply for reply in actor.mock_replies)
 
 
-@pytest.mark.xfail(
-    reason="commands/trajectory.py: Trajectory does not convert the positioner IDs "
-    "loaded from a JSON file (always strings) to int, so sending fails with "
-    "KeyError in fps.positioners[pos_id].",
-    strict=True,
-)
 async def test_trajectory_json(
     actor, vpositioners, folded, no_sync_line, trajectory_file
 ):

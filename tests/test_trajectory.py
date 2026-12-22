@@ -187,13 +187,6 @@ def test_trajectory_from_yaml(vfps, tmp_path):
     ]
 
 
-@pytest.mark.xfail(
-    reason="Trajectory loads JSON trajectory dumps without converting the "
-    "positioner IDs (JSON object keys) back to integers, so send() fails "
-    "looking up the positioner '1' with a KeyError.",
-    raises=KeyError,
-    strict=True,
-)
 async def test_trajectory_from_json_dump(vfps, tmp_path, no_stop):
     # Dump a trajectory and reload it from the dump file.
     path = tmp_path / "trajectory.json"
@@ -211,7 +204,19 @@ def test_trajectory_from_json(vfps, tmp_path):
 
     traj = Trajectory(vfps, path)
 
-    assert traj.trajectories["1"]["alpha"] == [[1.0, 0.1], [2.0, 0.5]]  # type: ignore
+    assert list(traj.trajectories) == [1]
+    assert traj.trajectories[1]["alpha"] == [[1.0, 0.1], [2.0, 0.5]]
+
+
+def test_trajectory_string_pids(vfps):
+    traj = Trajectory(vfps, {"1": TRAJ_1, "2": TRAJ_2})  # type: ignore
+
+    assert list(traj.trajectories) == [1, 2]
+
+
+def test_trajectory_invalid_pids(vfps):
+    with pytest.raises(TrajectoryError, match="Invalid positioner IDs"):
+        Trajectory(vfps, {"abc": TRAJ_1})  # type: ignore
 
 
 def test_trajectory_invalid_data(vfps):
