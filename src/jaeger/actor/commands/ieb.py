@@ -78,6 +78,7 @@ async def status(command, fps):
     for category in categories:
         if category not in command.actor.model.schema["properties"]:
             command.warning(f"Unknown device category {category!r}.")
+            continue
         status_data[category] = await _get_category_data(command, category)
 
     return command.finish(message=status_data, concatenate=True)

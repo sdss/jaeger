@@ -291,7 +291,7 @@ class AlertsBot(BaseBot):
         # the alarm but next time that _check_gfa() is called it will refresh
         # the keywords.
         for gfa_id in range(1, 7):
-            relay_status = await self.ieb.read_device(f"GFA{gfa_id}")
+            relay_status = (await self.ieb.read_device(f"GFA{gfa_id}"))[0]
             if relay_status == "open":
                 self._gfa_alerts.pop(f"gfa{gfa_id}", None)
 
@@ -386,6 +386,7 @@ class AlertsBot(BaseBot):
             fluid_temp = (await chiller.read_device("DISPLAY_VALUE"))[0]
         except Exception as err:
             self.notify(f"Failed reading chiller values: {err}", level=logging.ERROR)
+            return
 
         _, t_d = await self.get_dew_point_temperarure()
 
@@ -411,7 +412,7 @@ class AlertsBot(BaseBot):
         chiller_alerts: list[str] = []
         chiller_mod = chiller.modules["chiller"]
         for chiller_dev_name in chiller_mod.devices:
-            if chiller_dev_name.startswith("alert_"):
+            if chiller_dev_name.lower().startswith(("alert_", "alarm_")):
                 value: Any = await chiller.read_device(chiller_dev_name, adapt=False)
                 if value > 0:
                     chiller_alerts.append(chiller_dev_name)

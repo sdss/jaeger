@@ -72,7 +72,7 @@ class IEB(Drift):
     def create(cls, path=None):
         """Creates an `.IEB` instance with the default configuration."""
 
-        default_ieb_path = path or config["files"]["ieb_config"]
+        default_ieb_path = path or config["ieb"]["config"]
 
         default_ieb_path = os.path.expanduser(os.path.expandvars(default_ieb_path))
         if not os.path.isabs(default_ieb_path):
@@ -136,11 +136,12 @@ class IEB(Drift):
         """Returns `True` if the FPS is on (i.e., any of PS1-6 are on)."""
 
         try:
-            status = await _get_category_data(self, "power_sextant")
+            data = await self.read_category("power_sextant")
         except DriftError:
             return False
 
-        return any(status)
+        # Relays are read as "open" or "closed".
+        return any(value[0] == "closed" for value in data.values())
 
 
 class FVC_IEB(IEB):

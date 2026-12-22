@@ -293,12 +293,6 @@ async def test_check_ieb_critical(
     relay_open.assert_not_called()
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_ieb compares the (value, units) tuple returned by "
-    "IEB.read_device() to 'open' so GFA alerts are never cleared when the "
-    "camera is powered off.",
-    strict=True,
-)
 async def test_check_ieb_clears_gfa_alerts_if_off(
     bot: AlertsBot,
     readings: FakeReadings,
@@ -466,12 +460,6 @@ async def test_check_chiller_fault(bot: AlertsBot, chiller: FakeReadings):
     assert bot.keywords["alert_chiller_fault"] is False
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_chiller looks for devices starting with 'alert_' "
-    "but the chiller configuration files name the alarm devices 'ALARM_*', "
-    "so alert_chiller_fault never triggers.",
-    strict=True,
-)
 async def test_check_chiller_fault_site_config(
     bot: AlertsBot,
     monkeypatch: pytest.MonkeyPatch,
@@ -492,15 +480,12 @@ async def test_check_chiller_fault_site_config(
     assert bot.keywords["alert_chiller_fault"] is True
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_chiller continues after failing to read the "
-    "chiller and raises UnboundLocalError because fluid_temp is not defined.",
-    strict=True,
-)
 async def test_check_chiller_read_fails(bot: AlertsBot, chiller: FakeReadings):
     chiller["DISPLAY_VALUE"] = DriftError("Failed reading device.")
 
     await bot._check_chiller()
+
+    assert "Failed reading chiller values" in notified(bot)
 
 
 @pytest.mark.parametrize(

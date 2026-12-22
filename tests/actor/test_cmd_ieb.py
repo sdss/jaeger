@@ -106,12 +106,6 @@ async def test_ieb_status(actor):
         assert category in reply
 
 
-@pytest.mark.xfail(
-    reason="ieb.py status(): an unknown category is reported with a warning but "
-    "_get_category_data() is still called for it, which raises KeyError when "
-    "looking it up in the actor schema, so the command fails.",
-    strict=True,
-)
 async def test_ieb_status_unknown_category(actor, mocker):
     mocker.patch.object(
         actor.fps.ieb,

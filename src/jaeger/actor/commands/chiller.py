@@ -91,7 +91,9 @@ async def set(command: JaegerCommandType, fps: FPS, mode: str, value: str | floa
     actor = command.actor
     assert actor
 
-    if isinstance(value, str) and value.lower() not in ["disable", "auto"]:
+    if isinstance(value, str) and value.lower() in ["disable", "auto"]:
+        value = value.lower()
+    elif isinstance(value, str):
         try:
             value = float(value)
         except ValueError:

@@ -30,6 +30,11 @@
   - Trajectories loaded from JSON files failed to send because their positioner IDs were not converted to integers, which broke `jaeger trajectory` and `goto --from-file` with JSON files (see [#226](https://github.com/sdss/jaeger/issues/226)).
   - `FPS.send_command()` raised `KeyError` instead of `JaegerError` for positioners that are not connected (see [#227](https://github.com/sdss/jaeger/issues/227)).
 - [#270](https://github.com/sdss/jaeger/pull/270): Creating a `ManualConfiguration` with a `field_centre` always failed with a `ValueError` (see [#215](https://github.com/sdss/jaeger/issues/215)).
+- [#272](https://github.com/sdss/jaeger/pull/272):
+  - The chiller loop crashed on its first iteration in `temperature: auto` mode because `IEB.fps_is_on()` always failed. It now reads the power sextant relays directly (see [#228](https://github.com/sdss/jaeger/issues/228)).
+  - `alert_chiller_fault` never triggered with the chiller configuration, `AlertsBot` failed with `UnboundLocalError` when the chiller could not be read, and GFA alerts were never cleared when the camera was powered off (see [#245](https://github.com/sdss/jaeger/issues/245), [#246](https://github.com/sdss/jaeger/issues/246), and [#247](https://github.com/sdss/jaeger/issues/247)).
+  - `chiller set temperature AUTO` stored the string `AUTO`, `ieb status` with an unknown category failed, and `power on` with a non-relay device failed with an `AssertionError` (see [#242](https://github.com/sdss/jaeger/issues/242), [#243](https://github.com/sdss/jaeger/issues/243), and [#244](https://github.com/sdss/jaeger/issues/244)).
+  - `IEB.create()` without a path read a configuration key that does not exist (see [#257](https://github.com/sdss/jaeger/issues/257)).
 
 ### ⚙️ Engineering
 

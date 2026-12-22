@@ -54,12 +54,6 @@ async def test_create_relative_path():
     assert "temperature" in ieb.get_categories()
 
 
-@pytest.mark.xfail(
-    reason="IEB.create() without a path reads config['files']['ieb_config'], "
-    "which is not defined in the site configuration (evaluates to None) and "
-    "raises TypeError; the IEB configuration is in config['ieb']['config'].",
-    strict=True,
-)
 async def test_create_default():
     assert isinstance(IEB.create(), IEB)
 
@@ -196,27 +190,22 @@ async def test_get_category_data(ieb: IEB, ieb_online):
     assert len(data) == 6
 
 
-@pytest.mark.parametrize("status, result", [([False] * 6, False), ([True], True)])
+@pytest.mark.parametrize(
+    "status, result",
+    [(["open"] * 6, False), (["open", "closed"] + ["open"] * 4, True)],
+)
 async def test_fps_is_on(ieb: IEB, mocker, status, result):
-    mocker.patch.object(ieb_module, "_get_category_data", return_value=status)
+    data = {f"PS{i + 1}": (value, None) for i, value in enumerate(status)}
+    mocker.patch.object(ieb, "read_category", AsyncMock(return_value=data))
 
     assert await ieb.fps_is_on() is result
 
 
 async def test_fps_is_on_fails(ieb: IEB, mocker):
-    mocker.patch.object(
-        ieb_module,
-        "_get_category_data",
-        AsyncMock(side_effect=DriftError()),
-    )
+    mocker.patch.object(ieb, "read_category", AsyncMock(side_effect=DriftError()))
 
     assert await ieb.fps_is_on() is False
 
 
-@pytest.mark.xfail(
-    reason="IEB.fps_is_on() passes the IEB instance to _get_category_data(), "
-    "which expects an actor command, raising AttributeError.",
-    strict=True,
-)
 async def test_fps_is_on_server(ieb: IEB, ieb_online):
     assert await ieb.fps_is_on() is False
