@@ -57,6 +57,30 @@ jobs:
           path: /home/runner/work/jaeger/jaeger/tests/data/fcam
           key: ${{ runner.os }}-tests-fcam
 
+      # coordio downloads the IERS table the first time it is needed. The IERS
+      # server is slow and sometimes times out, which makes tests fail at random,
+      # so cache the table for a week and download it here with retries.
+      - name: Get current week
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore IERS table
+        uses: actions/cache@v6
+        with:
+          path: ~/.config/sdss/coordio
+          key: ${{ runner.os }}-iers-${{ steps.week.outputs.week }}
+
+      - name: Download IERS table
+        run: |
+          IERS_FILE=~/.config/sdss/coordio/finals2000A.data.csv
+          if [ ! -s "$IERS_FILE" ]; then
+            mkdir -p "$(dirname "$IERS_FILE")"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --max-time 120 \
+              -o "$IERS_FILE" \
+              https://datacenter.iers.org/products/eop/rapid/standard/csv/finals.data.csv \
+              || { rm -f "$IERS_FILE"; echo "::warning::Failed to download the IERS table."; }
+          fi
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
