@@ -206,9 +206,13 @@ async def create_random_configuration(
             safe=safe,
             uniform=uniform,
             collision_buffer=collision_buffer,
+            max_deadlocks=max_deadlocks,
             deadlock_retries=deadlock_retries,
             n_failed=n_failed + 1,
+            max_retries=max_retries,
             path_generation_mode=path_generation_mode,
+            sea_anemone=sea_anemone,
+            **kwargs,
         )
 
     if did_fail and n_deadlock > 0:
@@ -264,8 +268,13 @@ async def create_random_configuration(
                     safe=safe,
                     uniform=uniform,
                     collision_buffer=collision_buffer,
+                    max_deadlocks=max_deadlocks,
                     deadlock_retries=deadlock_retries,
+                    n_failed=n_failed + 1,
+                    max_retries=max_retries,
                     path_generation_mode=path_generation_mode,
+                    sea_anemone=sea_anemone,
+                    **kwargs,
                 )
 
     # Build an assignment dictionary.
