@@ -1242,12 +1242,6 @@ async def test_handle_temperature_no_ieb(temperature_fps, monkeypatch, mocker):
     assert fps.status & FPSStatus.TEMPERATURE_UNKNOWN
 
 
-@pytest.mark.xfail(
-    reason="FPS._handle_temperature catches BaseException around the sensor "
-    "read, so a CancelledError raised while reading the sensor is swallowed and "
-    "the temperature task keeps running after being cancelled.",
-    strict=True,
-)
 async def test_handle_temperature_cancel_during_read(temperature_fps, mocker):
     fps = temperature_fps
 
