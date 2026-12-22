@@ -172,13 +172,6 @@ async def test_chiller_set(
     assert mock_send_command.call_args.args[:2] == ("jaeger", "chiller status")
 
 
-@pytest.mark.xfail(
-    reason="chiller.py set(): the value is validated case-insensitively "
-    "(value.lower() in ['disable', 'auto']) but compared case-sensitively "
-    "(value == 'auto'), so 'AUTO' sets the chiller temperature to the string "
-    "'AUTO' instead of True.",
-    strict=True,
-)
 async def test_chiller_set_auto_uppercase(actor, chiller_bot, mock_send_command):
     command = await invoke(actor, "chiller set temperature AUTO")
     assert command.status.did_succeed
