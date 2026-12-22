@@ -40,6 +40,10 @@
   - `SwitchLEDOff` used the `SWITCH_LED_ON` command ID (see [#252](https://github.com/sdss/jaeger/issues/252)).
   - A `CommandError` raised while creating a command became an `AttributeError` (see [#249](https://github.com/sdss/jaeger/issues/249)).
   - `GetTemperature.get_replies()` recursed forever and `get_temperatures()` returned the first reply for every positioner (see [#250](https://github.com/sdss/jaeger/issues/250) and [#251](https://github.com/sdss/jaeger/issues/251)).
+- [#276](https://github.com/sdss/jaeger/pull/276):
+  - Commands to specific positioners that could not be sent, because the UID pool was empty or because of an error, were dropped and never finished. They now fail (see [#248](https://github.com/sdss/jaeger/issues/248)).
+  - CAN@net device error messages were never parsed (see [#253](https://github.com/sdss/jaeger/issues/253)).
+  - `JaegerCAN.print_profiles()` read a configuration key that does not exist (see [#255](https://github.com/sdss/jaeger/issues/255)).
 
 ### ⚙️ Engineering
 
