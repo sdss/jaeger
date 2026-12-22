@@ -217,12 +217,6 @@ async def test_reset(vfps):
     assert positioner.status == PS.UNKNOWN
 
 
-@pytest.mark.xfail(
-    reason="Maskbit.__str__ (used by Positioner.__repr__) calls "
-    "enum._decompose, which does not exist in Python >= 3.11.",
-    raises=AttributeError,
-    strict=True,
-)
 async def test_repr(vfps):
     assert "id=1" in repr(vfps[1])
 

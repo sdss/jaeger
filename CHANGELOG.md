@@ -35,6 +35,11 @@
   - `alert_chiller_fault` never triggered with the chiller configuration, `AlertsBot` failed with `UnboundLocalError` when the chiller could not be read, and GFA alerts were never cleared when the camera was powered off (see [#245](https://github.com/sdss/jaeger/issues/245), [#246](https://github.com/sdss/jaeger/issues/246), and [#247](https://github.com/sdss/jaeger/issues/247)).
   - `chiller set temperature AUTO` stored the string `AUTO`, `ieb status` with an unknown category failed, and `power on` with a non-relay device failed with an `AssertionError` (see [#242](https://github.com/sdss/jaeger/issues/242), [#243](https://github.com/sdss/jaeger/issues/243), and [#244](https://github.com/sdss/jaeger/issues/244)).
   - `IEB.create()` without a path read a configuration key that does not exist (see [#257](https://github.com/sdss/jaeger/issues/257)).
+- [#275](https://github.com/sdss/jaeger/pull/275):
+  - `str()` of any status flag failed on Python 3.11 and newer, which also broke `repr(Positioner)` (see [#229](https://github.com/sdss/jaeger/issues/229)).
+  - `SwitchLEDOff` used the `SWITCH_LED_ON` command ID (see [#252](https://github.com/sdss/jaeger/issues/252)).
+  - A `CommandError` raised while creating a command became an `AttributeError` (see [#249](https://github.com/sdss/jaeger/issues/249)).
+  - `GetTemperature.get_replies()` recursed forever and `get_temperatures()` returned the first reply for every positioner (see [#250](https://github.com/sdss/jaeger/issues/250) and [#251](https://github.com/sdss/jaeger/issues/251)).
 
 ### ⚙️ Engineering
 
