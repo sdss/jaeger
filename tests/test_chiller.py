@@ -280,6 +280,23 @@ async def test_set_temperature_fails(
     assert notified(bot, logging.ERROR) == ["Failed setting chiller temperature."]
 
 
+async def test_set_temperature_fps_is_on_fails(
+    make_bot,
+    chiller: Chiller,
+    ieb: IEB,
+    no_sleep: NoSleepAsyncio,
+):
+    # A failure reading the FPS power state must be logged, not raised.
+    bot = make_bot(temperature="auto")
+
+    ieb.fps_is_on.side_effect = RuntimeError("failed")  # type: ignore
+
+    await bot._set_temperature(chiller)
+
+    setpoint_device(chiller).write.assert_not_called()
+    assert notified(bot, logging.ERROR) == ["Failed setting chiller temperature."]
+
+
 @pytest.mark.parametrize("flow", [False, None])
 async def test_set_flow_disabled(make_bot, chiller: Chiller, flow):
     bot = make_bot(flow=flow)
