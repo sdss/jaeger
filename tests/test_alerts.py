@@ -460,12 +460,6 @@ async def test_check_chiller_fault(bot: AlertsBot, chiller: FakeReadings):
     assert bot.keywords["alert_chiller_fault"] is False
 
 
-@pytest.mark.xfail(
-    reason="AlertsBot._check_chiller looks for devices starting with 'alert_' "
-    "but the chiller configuration files name the alarm devices 'ALARM_*', "
-    "so alert_chiller_fault never triggers.",
-    strict=True,
-)
 async def test_check_chiller_fault_site_config(
     bot: AlertsBot,
     monkeypatch: pytest.MonkeyPatch,

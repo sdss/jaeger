@@ -412,7 +412,7 @@ class AlertsBot(BaseBot):
         chiller_alerts: list[str] = []
         chiller_mod = chiller.modules["chiller"]
         for chiller_dev_name in chiller_mod.devices:
-            if chiller_dev_name.startswith("alert_"):
+            if chiller_dev_name.lower().startswith(("alert_", "alarm_")):
                 value: Any = await chiller.read_device(chiller_dev_name, adapt=False)
                 if value > 0:
                     chiller_alerts.append(chiller_dev_name)
