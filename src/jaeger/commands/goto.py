@@ -272,7 +272,7 @@ async def goto(
     """
 
     if fps.locked:
-        FPSLockedError("The FPS is locked.")
+        raise FPSLockedError("The FPS is locked.")
 
     if fps.moving:
         raise JaegerError("FPS is moving. Cannot send goto.")

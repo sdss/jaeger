@@ -63,11 +63,6 @@ def sync_executor(monkeypatch):
     monkeypatch.setattr(goto_module, "run_in_executor", _run_sync)
 
 
-@pytest.mark.xfail(
-    reason="goto() creates FPSLockedError when the FPS is locked but does not "
-    "raise it (missing 'raise' in jaeger/commands/goto.py).",
-    strict=True,
-)
 async def test_goto_locked(folded_fps, send_trajectory):
     folded_fps._locked = True
 
