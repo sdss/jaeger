@@ -72,6 +72,7 @@
   - `VirtualPositioner` now simulates trajectories, and absolute and relative goto moves are computed correctly.
   - Speed up the test suite by scaling down fixed delays in the virtual FPS and the actor power commands, and allow running several test sessions concurrently (free port for the mock IEB, `JAEGER_TEST_DATABASE` to select the test database, and files written to a temporary directory).
 - [#279](https://github.com/sdss/jaeger/pull/279): Cache the IERS table in the test workflow and download it with retries before running the tests, since the IERS server sometimes times out and made tests fail at random.
+- [#283](https://github.com/sdss/jaeger/pull/283): Fall back to an IERS table cached in a previous week when the download fails, fail clearly when there is none, and time out test jobs after 30 minutes.
 - Remove the `robotcalib` entry point, which pointed to a module that no longer exists.
 - Fix all `ty` type checking errors.
 - Run `ty` type checking in the lint workflow.
