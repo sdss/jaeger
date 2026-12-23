@@ -868,7 +868,7 @@ async def test_load_execute(actor, actor_fps: ActorMockFPS, create_async):
 async def test_load_execute_fails(actor, actor_fps: ActorMockFPS, create_async):
     actor_fps.trajectory_mock.side_effect = TrajectoryError("collision")
 
-    command = await run(actor, f"configuration load --execute {DESIGN_ID}", timeout=3)
+    command = await run(actor, f"configuration load --execute {DESIGN_ID}")
 
     assert command.status.did_fail
 
