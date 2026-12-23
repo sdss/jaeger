@@ -166,7 +166,7 @@ def get_designid_from_queue(
 
     design_hashes = (
         opsdb.Queue.select(opsdb.Queue.position)
-        .join(targetdb.Design, on=(targetdb.Design.design_id == opsdb.Queue.design_id))  # ty: ignore[unresolved-attribute]
+        .join(targetdb.Design, on=(targetdb.Design.design_id == opsdb.Queue.design_id))  # ty: ignore[missing-attribute]
         .where(targetdb.Design.assignment_hash == hash)
         .where(opsdb.Queue.position >= (1 if pop is False else -1))
         .order_by(opsdb.Queue.position)

@@ -652,7 +652,7 @@ class Command(StatusMixIn[CommandStatus], Future_co):
 
         return {}
 
-    def cancel(self, silent=False, msg=None):  # ty: ignore[invalid-method-override]
+    def cancel(self, silent=False, msg=None):  # ty: ignore[incompatible-method-override]
         """Cancels a command, stopping the reply queue watcher."""
 
         self.finish_command(CommandStatus.CANCELLED, silent=silent)

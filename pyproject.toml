@@ -57,7 +57,7 @@ dev = [
     "sphinx-autobuild>=2021.3.14",
     "sphinx-copybutton>=0.3.3",
     "ruff>=0.1.0",
-    "ty>=0.0.32",
+    "ty>=1.5.0",
 ]
 
 [tool.uv]

@@ -236,7 +236,7 @@ class Positioner(StatusMixIn):
         status: list[maskbits.PositionerStatus],
         delay=1,
         timeout: float | None = None,
-    ) -> bool:  # ty: ignore[invalid-method-override]
+    ) -> bool:  # ty: ignore[lost-keyword-for-regular-parameter]
         """Polls the status until it reaches a certain value.
 
         Parameters

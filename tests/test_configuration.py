@@ -619,12 +619,12 @@ def test_write_to_database_manual(
 
     assert manual.configuration_id is not None
     db_conf = opsdb.Configuration.get_by_id(manual.configuration_id)
-    assert db_conf.design_id == expected  # ty: ignore[unresolved-attribute]
+    assert db_conf.design_id == expected  # ty: ignore[missing-attribute]
 
     A2F = opsdb.AssignmentToFocal
-    a2f = A2F.select().where(A2F.configuration_id == manual.configuration_id)  # ty: ignore[unresolved-attribute]
+    a2f = A2F.select().where(A2F.configuration_id == manual.configuration_id)  # ty: ignore[missing-attribute]
     assert a2f.count() == 1500
-    assert all(row.assignment_pk is None for row in a2f)  # ty: ignore[unresolved-attribute]
+    assert all(row.assignment_pk is None for row in a2f)  # ty: ignore[missing-attribute]
 
 
 # --- Summary files -----------------------------------------------------------------
@@ -856,7 +856,7 @@ async def test_clone(configuration: Configuration, sdsscore: pathlib.Path):
     assert configuration.is_cloned is False
 
     db_conf = opsdb.Configuration.get_by_id(new.configuration_id)
-    assert db_conf.design_id == 21636  # ty: ignore[unresolved-attribute]
+    assert db_conf.design_id == 21636  # ty: ignore[missing-attribute]
 
     path = Configuration._get_summary_file_path(new.configuration_id, "APO", "")
     summary = yanny(path)
