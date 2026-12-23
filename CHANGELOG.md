@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+### ✨ Improved
+
+- `migrate_confsummary_parquet.py` now also migrates the `confSummary` and `confSummaryF` files, converting the Yanny files if the Parquet version does not exist, and replaces the missing-data placeholders in existing Parquet files with nulls. The files are about 15% smaller, with the same schema and data. Adds progress reporting and a `--jobs` option, and silences the warning about missing wok calibrations. Requires [sdss-yanny-to-parquet](https://github.com/sdss/sdss-rs).
+
 ## 2.0.0 - December 21, 2026
 
 ### 🚀 New
