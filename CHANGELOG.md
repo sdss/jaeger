@@ -4,7 +4,7 @@
 
 ### 🚀 New
 
-- Positioners disabled with the `disable` actor command now remain disabled after restarting jaeger, until they are enabled with `enable`. The list is saved to the JSON file set in the new `fps.disabled_state_file` configuration option, and reported as a warning when the FPS is initialised. If the file exists but cannot be read, jaeger will not start. `disable` accepts `--temporary`, to disable positioners only until the next restart, and `--reason`.
+- [#286](https://github.com/sdss/jaeger/pull/286): Positioners disabled with the `disable` actor command now remain disabled after restarting jaeger, until they are enabled with `enable`. The list is saved to the JSON file set in the new `fps.disabled_state_file` configuration option, and reported as a warning when the FPS is initialised. If the file exists but cannot be read, jaeger will not start. `disable` accepts `--temporary`, to disable positioners only until the next restart, and `--reason`.
 
 ### 🔧 Fixed
 
