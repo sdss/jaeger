@@ -13,6 +13,7 @@ import asyncio
 import pytest
 
 from jaeger import config
+from jaeger.disabled import DisabledState
 
 
 pytestmark = [pytest.mark.usefixtures("vpositioners"), pytest.mark.asyncio]
@@ -205,3 +206,73 @@ async def test_enable_powered_off_not_disabled(actor, powered_off):
 
     warnings = [reply for reply in actor.mock_replies if reply.flag == "w"]
     assert any("is not disabled" in reply.get("text", "") for reply in warnings)
+
+
+@pytest.fixture()
+def disabled_state(actor, tmp_path):
+    """Enables persisting the list of disabled positioners."""
+
+    actor.fps.disabled_state = DisabledState(tmp_path / "disabled.json", "APO")
+
+    yield actor.fps.disabled_state
+
+
+def saved(state: DisabledState):
+    """Returns the positioners saved to disk."""
+
+    return DisabledState(state.path, state.observatory).positioners
+
+
+async def test_disable_persists(actor, disabled_state):
+    command = await invoke(actor, "disable 1 16 --reason 'Bad beta'")
+    assert command.status.did_succeed
+
+    assert set(saved(disabled_state)) == {1, 16}
+    assert saved(disabled_state)[1]["reason"] == "Bad beta"
+
+    # One connected and one not connected.
+    for pid in [1, 16]:
+        command = await invoke(actor, f"enable {pid}")
+        assert command.status.did_succeed
+
+    assert saved(disabled_state) == {}
+
+
+async def test_disable_temporary(actor, disabled_state):
+    command = await invoke(actor, "disable --temporary 1 16")
+    assert command.status.did_succeed
+
+    assert actor.fps[1].disabled
+    assert {1, 16} <= actor.fps.disabled
+    assert saved(disabled_state) == {}
+
+
+async def test_disable_permanently_disabled_not_saved(
+    actor, disabled_state, disabled_config
+):
+    command = await invoke(actor, "disable 1 4")
+    assert command.status.did_succeed
+
+    assert set(saved(disabled_state)) == {1}
+
+
+async def test_disable_write_fails(actor, disabled_state, mocker):
+    mocker.patch.object(disabled_state, "save", side_effect=OSError("disk full"))
+
+    command = await invoke(actor, "disable 1")
+    assert command.status.did_succeed
+    assert actor.fps[1].disabled
+
+    warnings = [reply for reply in actor.mock_replies if reply.flag == "w"]
+    assert any("will not persist" in reply.get("text", "") for reply in warnings)
+
+
+async def test_enable_restored_not_in_wok(actor, disabled_state):
+    disabled_state.add(100)
+    actor.fps.disabled.add(100)
+
+    command = await invoke(actor, "enable 100")
+    assert command.status.did_succeed
+
+    assert 100 not in actor.fps.disabled
+    assert saved(disabled_state) == {}

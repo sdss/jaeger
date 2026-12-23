@@ -36,6 +36,7 @@ from jaeger.commands import (
     goto,
     send_trajectory,
 )
+from jaeger.disabled import DisabledState
 from jaeger.exceptions import (
     FPSLockedError,
     JaegerError,
@@ -212,6 +213,9 @@ class FPS(BaseFPS):
     ieb: bool | IEB | dict | str | pathlib.Path | None = None
     status: FPSStatus = FPSStatus.IDLE | FPSStatus.TEMPERATURE_NORMAL
 
+    # Whether to restore and save the manually disabled positioners.
+    persist_disabled: ClassVar[bool] = True
+
     def __post_init__(self):
         # Start file logger
         start_file_loggers(start_log=True, start_can=False)
@@ -236,6 +240,13 @@ class FPS(BaseFPS):
         self.observatory = config["observatory"]
 
         self.disabled: set[int] = set()
+
+        # Restore the positioners that were manually disabled before a restart.
+        self.disabled_state: DisabledState | None = None
+        disabled_state_file = config["fps"].get("disabled_state_file", None)
+        if self.persist_disabled and disabled_state_file:
+            self.disabled_state = DisabledState(disabled_state_file, self.observatory)
+            self.disabled |= set(self.disabled_state.positioners)
 
         if IPYTHON:
             log.warning("IEB cannot run inside IPython.")
@@ -436,6 +447,13 @@ class FPS(BaseFPS):
                     self.disabled.remove(positioner.positioner_id)
         else:
             self.disabled = set()
+
+        if self.disabled_state and len(self.disabled_state.positioners) > 0:
+            warnings.warn(
+                "Manually disabled positioners that persist across restarts: "
+                f"{self.disabled_state.describe()}.",
+                JaegerUserWarning,
+            )
 
         # Clear all robots
         self.clear()

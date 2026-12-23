@@ -36,14 +36,62 @@ def _is_in_wok(fps: FPS, positioner_id: int) -> bool:
     return positioner_id in get_wok_data(fps.observatory)["positionerID"].to_list()
 
 
+def _persist_disabled(
+    command: JaegerCommandType,
+    fps: FPS,
+    positioner_id: int,
+    disabled: bool,
+    reason: str | None = None,
+):
+    """Updates the file with the list of manually disabled positioners.
+
+    If the file cannot be written the user is warned but the command does not fail,
+    since the positioner has already been disabled or enabled in this session.
+
+    """
+
+    if fps.disabled_state is None:
+        return
+
+    try:
+        if disabled:
+            fps.disabled_state.add(
+                positioner_id,
+                commander=command.commander_id,
+                reason=reason,
+            )
+        else:
+            fps.disabled_state.remove(positioner_id)
+    except OSError as err:
+        status = "disabled" if disabled else "enabled"
+        command.warning(
+            f"Positioner {positioner_id} is {status} but the change will not persist "
+            f"after a restart. Failed writing {fps.disabled_state.path}: {err}"
+        )
+
+
 @jaeger_parser.command()
 @click.argument("POSITIONER-IDS", type=int, nargs=-1, required=False)
+@click.option(
+    "--temporary",
+    is_flag=True,
+    help="Disable the positioners only until jaeger is restarted. Does not affect "
+    "positioners that are already persistently disabled.",
+)
+@click.option(
+    "--reason",
+    type=str,
+    help="Why the positioners are being disabled. Saved with the list of disabled "
+    "positioners.",
+)
 async def disable(
     command: JaegerCommandType,
     fps: FPS,
     positioner_ids: tuple[int],
+    temporary: bool = False,
+    reason: str | None = None,
 ):
-    """Disables a positioner"""
+    """Disables a positioner. Persists across restarts unless --temporary is used."""
 
     permanently_disabled = config["fps"]["disabled_positioners"].copy()
     if config["fps"]["offline_positioners"] is not None:
@@ -51,6 +99,9 @@ async def disable(
 
     if len(positioner_ids) > 0:
         for pid in positioner_ids:
+            # Positioners disabled in the configuration file are not persisted.
+            persist = not temporary and pid not in permanently_disabled
+
             if pid not in fps:
                 if not _is_in_wok(fps, pid):
                     return command.fail(f"Positioner {pid} is not in the array.")
@@ -66,6 +117,9 @@ async def disable(
                     )
 
                 fps.disabled.add(pid)
+                if persist:
+                    _persist_disabled(command, fps, pid, True, reason=reason)
+
                 continue
 
             positioner = fps.positioners[pid]
@@ -75,6 +129,8 @@ async def disable(
 
             positioner.disabled = True
             fps.disabled.add(positioner.positioner_id)
+            if persist:
+                _persist_disabled(command, fps, pid, True, reason=reason)
 
     manually_disabled: list[int] = []
     for positioner in fps.positioners.values():
@@ -103,7 +159,13 @@ async def enable(command: JaegerCommandType, fps: FPS, positioner_id: int):
     if config["fps"]["offline_positioners"] is not None:
         permanently_disabled += list(config["fps"]["offline_positioners"].keys())
 
-    if positioner_id not in fps and not _is_in_wok(fps, positioner_id):
+    # A restored positioner may have been removed from the array. Allow to enable it
+    # so that it can be removed from the list.
+    if (
+        positioner_id not in fps
+        and positioner_id not in fps.disabled
+        and not _is_in_wok(fps, positioner_id)
+    ):
         return command.fail(f"Positioner {positioner_id} is not in the array.")
 
     if positioner_id in permanently_disabled:
@@ -116,6 +178,7 @@ async def enable(command: JaegerCommandType, fps: FPS, positioner_id: int):
             command.warning(f"Positioner {positioner_id} is not disabled.")
 
         fps.disabled.discard(positioner_id)
+        _persist_disabled(command, fps, positioner_id, False)
 
         return command.finish()
 
@@ -126,5 +189,6 @@ async def enable(command: JaegerCommandType, fps: FPS, positioner_id: int):
 
     positioner.disabled = False
     positioner.offline = False
+    _persist_disabled(command, fps, positioner_id, False)
 
     return command.finish()

@@ -46,6 +46,7 @@ fps:
   position_poller_delay: 5
   disabled_positioners: []
   offline_positioners: null
+  disabled_state_file: /data/logs/jaeger/disabled_positioners.json
   disable_collision_detection_positioners: []
   open_loop_positioners: []
   use_sync_line: false
