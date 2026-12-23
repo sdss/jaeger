@@ -180,7 +180,7 @@ class JaegerCAN[Bus_co: "BusABC"]:
         for interface in self.interfaces:
             interface: Any
             try:
-                interface.close()  # ty:ignore[unresolved-attribute]
+                interface.close()  # ty:ignore[missing-attribute]
             except AttributeError:
                 pass
 

@@ -17,6 +17,7 @@
 ### ⚙️ Engineering
 
 - [#284](https://github.com/sdss/jaeger/pull/284): Run the tests in parallel in CI with `pytest-xdist`, using a copy of the test database for each worker. Requires `sdsstools>=1.9.10`, which fixes a deprecation warning when reading Yanny files with Python 3.13+.
+- [#285](https://github.com/sdss/jaeger/pull/285): Update the `ty: ignore` comments for the rules renamed in `ty` 1.5.0.
 
 ## 2.0.0 - December 21, 2026
 
@@ -96,6 +97,22 @@
 - Run `ty` type checking in the lint workflow.
 - Add a `DEVELOPMENT.md` file with instructions for development and update the Python version badge in the README.
 - Install Q3C from the `postgresql-18-q3c` package in the test workflow instead of building it from source.
+
+
+## 1.11.2 - December 23, 2026
+
+### ✨ Improved
+
+- Improve chiller set temperature logic (see [sdss/issue-tracking#3](https://github.com/sdss/issue-tracking/issues/3)).
+- Do not set chiller temperature if the T3 sensor reports an unrealistic value.
+
+### 🔧 Fixed
+
+- [#272](https://github.com/sdss/jaeger/pull/272): Fix `IEB.fps_is_on()`, which always failed and crashed the chiller loop when setting the temperature. Backported from 2.0.0 (see [#228](https://github.com/sdss/jaeger/issues/228)).
+
+### ⚙️ Engineering
+
+- Pin `sdssdb` to `<1.0.0`.
 
 
 ## 1.11.1 - April 28, 2026

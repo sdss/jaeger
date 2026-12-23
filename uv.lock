@@ -1077,7 +1077,7 @@ dev = [
     { name = "sphinx-click", specifier = ">=2.3.0" },
     { name = "sphinx-copybutton", specifier = ">=0.3.3" },
     { name = "sphinx-jsonschema", specifier = ">=1.16.8" },
-    { name = "ty", specifier = ">=0.0.32" },
+    { name = "ty", specifier = ">=1.5.0" },
 ]
 
 [[package]]

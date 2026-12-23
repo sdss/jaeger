@@ -14,7 +14,7 @@ import enum
 class TypesEnumMeta(enum.EnumMeta):
     """Metaclass to allow initialising an Enum from a string."""
 
-    def __call__(cls: type[enum.Enum], value: str | int):  # ty: ignore[invalid-method-override]
+    def __call__(cls: type[enum.Enum], value: str | int):  # ty: ignore[incompatible-method-override]
         if isinstance(value, str):
             for flag in cls:
                 if flag.name.lower() == value.lower():
