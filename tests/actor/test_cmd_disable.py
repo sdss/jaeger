@@ -135,3 +135,73 @@ async def test_enable_does_not_modify_config(actor, disabled_config):
     assert command.status.did_succeed
 
     assert config["fps"]["disabled_positioners"] == [4]
+
+
+@pytest.fixture()
+async def powered_off(actor):
+    """Simulates an array that is powered off, with no positioners connected."""
+
+    vpositioners = actor.fps._vpositioners.copy()
+
+    actor.fps._vpositioners.clear()
+    await actor.fps.initialise()
+    assert len(actor.fps.positioners) == 0
+
+    yield actor.fps
+
+    actor.fps._vpositioners.update(vpositioners)
+
+
+async def test_disable_powered_off(actor, powered_off):
+    command = await invoke(actor, "disable 16")
+    assert command.status.did_succeed
+
+    warnings = [reply for reply in actor.mock_replies if reply.flag == "w"]
+    assert any("16 is not connected" in reply.get("text", "") for reply in warnings)
+    assert actor.mock_replies[-1]["manually_disabled"] == "16"
+
+    # Power on the array. The positioner must be disabled when it is found.
+    actor.fps.add_virtual_positioner(16)
+    actor.fps.add_virtual_positioner(37)
+    await actor.fps.initialise()
+
+    assert actor.fps[16].disabled is True
+    assert actor.fps[37].disabled is False
+
+
+async def test_disable_powered_off_already_disabled(actor, powered_off):
+    await invoke(actor, "disable 16")
+    command = await invoke(actor, "disable 16")
+    assert command.status.did_succeed
+
+    warnings = [reply for reply in actor.mock_replies if reply.flag == "w"]
+    assert any("already disabled" in reply.get("text", "") for reply in warnings)
+    assert actor.mock_replies[-1]["manually_disabled"] == "16"
+
+
+async def test_disable_powered_off_unknown_positioner(actor, powered_off):
+    command = await invoke(actor, "disable 100")
+    assert command.status.did_fail
+
+    assert "100 is not in the array" in actor.mock_replies[-1]["error"]
+    assert 100 not in actor.fps.disabled
+
+
+async def test_enable_powered_off(actor, powered_off):
+    await invoke(actor, "disable 16")
+
+    command = await invoke(actor, "enable 16")
+    assert command.status.did_succeed
+    assert 16 not in actor.fps.disabled
+
+    actor.fps.add_virtual_positioner(16)
+    await actor.fps.initialise()
+    assert actor.fps[16].disabled is False
+
+
+async def test_enable_powered_off_not_disabled(actor, powered_off):
+    command = await invoke(actor, "enable 16")
+    assert command.status.did_succeed
+
+    warnings = [reply for reply in actor.mock_replies if reply.flag == "w"]
+    assert any("is not disabled" in reply.get("text", "") for reply in warnings)
