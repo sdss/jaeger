@@ -127,7 +127,12 @@ def download_fcam_data():
         os.makedirs(os.path.dirname(outpath), exist_ok=True)
 
         url = f"{BASE_URL}/{fname}"
-        urllib.request.urlretrieve(url, outpath)
+
+        # Download to a temporary file and rename it, so that other pytest-xdist
+        # workers never read a partially downloaded file.
+        tmp_path = f"{outpath}.{os.getpid()}.tmp"
+        urllib.request.urlretrieve(url, tmp_path)
+        os.replace(tmp_path, outpath)
 
 
 @pytest.fixture()

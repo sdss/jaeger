@@ -40,6 +40,7 @@ jobs:
       PYTHONPATH: '/home/runner/work/jaeger/jaeger/fps_calibrations'
       OBSERVATORY: 'APO'
       RS_VERSION: 'eta-6'
+      PYTEST_WORKERS: 4
 
     steps:
       - uses: actions/checkout@v7
@@ -137,10 +138,19 @@ jobs:
         env:
           PGSERVICE: ${{ steps.postgres.outputs.service-name }}
 
+      # The tests modify the database, so each pytest-xdist worker uses its own copy.
+      - name: Create a database for each test worker
+        run: |
+          for i in $(seq 0 $((PYTEST_WORKERS - 1))); do
+            createdb -T sdss5db_jaeger_test "sdss5db_jaeger_test_gw$i"
+          done
+        env:
+          PGSERVICE: ${{ steps.postgres.outputs.service-name }}
+
       - name: Test with pytest
         run: |
-          uv pip install pytest pytest-mock pytest-asyncio pytest-cov pyserial-asyncio
-          uv run pytest tests/
+          uv pip install pytest pytest-mock pytest-asyncio pytest-cov pytest-xdist pyserial-asyncio
+          uv run pytest tests/ -n "$PYTEST_WORKERS" --dist worksteal
         env:
           PGSERVICE: ${{ steps.postgres.outputs.service-name }}
 

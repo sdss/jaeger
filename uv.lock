@@ -731,6 +731,15 @@ wheels = [
 ]
 
 [[package]]
+name = "execnet"
+version = "2.1.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/89/780e11f9588d9e7128a3f87788354c7946a9cbb1401ad38a48c4db9a4f07/execnet-2.1.2.tar.gz", hash = "sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd", size = 166622, upload-time = "2025-11-12T09:56:37.75Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/84/02fc1827e8cdded4aa65baef11296a9bbe595c474f0d6d758af082d849fd/execnet-2.1.2-py3-none-any.whl", hash = "sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec", size = 40708, upload-time = "2025-11-12T09:56:36.333Z" },
+]
+
+[[package]]
 name = "executing"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1012,6 +1021,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-mock" },
     { name = "pytest-sugar" },
+    { name = "pytest-xdist" },
     { name = "rstcheck" },
     { name = "ruff" },
     { name = "sphinx", version = "9.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13'" },
@@ -1039,7 +1049,7 @@ requires-dist = [
     { name = "sdss-drift", specifier = ">=1.2.0" },
     { name = "sdss-kaiju", specifier = ">=1.4.2" },
     { name = "sdssdb", specifier = ">=1.2.0,<2.0.0" },
-    { name = "sdsstools", specifier = ">=1.9.6" },
+    { name = "sdsstools", specifier = ">=1.9.10" },
     { name = "zc-lockfile", specifier = ">=2.0" },
 ]
 
@@ -1059,6 +1069,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=2.8.1" },
     { name = "pytest-mock", specifier = ">=3.5.1" },
     { name = "pytest-sugar", specifier = ">=0.9.2" },
+    { name = "pytest-xdist", specifier = ">=3.6.0" },
     { name = "rstcheck", specifier = ">=3.3.1" },
     { name = "ruff", specifier = ">=0.1.0" },
     { name = "sphinx", specifier = ">=7.0" },
@@ -2577,6 +2588,20 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-xdist"
+version = "3.9.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "execnet" },
+    { name = "pluggy" },
+    { name = "pytest" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c4/b3/4ffa3bf16345aa32a161d0cc68de837fb9a01824e37d855d6bedbe5ee57c/pytest_xdist-3.9.0.tar.gz", hash = "sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8", size = 95780, upload-time = "2026-12-11T10:54:03.92Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/9e/9993bf7c539a34201a31328348358bab41816f938a448eb59f25b31a2f73/pytest_xdist-3.9.0-py3-none-any.whl", hash = "sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186", size = 48406, upload-time = "2026-12-11T10:54:02.553Z" },
+]
+
+[[package]]
 name = "python-dateutil"
 version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3156,7 +3181,7 @@ wheels = [
 
 [[package]]
 name = "sdsstools"
-version = "1.9.9"
+version = "1.9.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "daemonocle" },
@@ -3169,9 +3194,9 @@ dependencies = [
     { name = "rich" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/42/d9/f949043b2854f37948c185d154b65e53bdd24388ab1a303506a4934e383a/sdsstools-1.9.9.tar.gz", hash = "sha256:af3f0e3ab73706a4e80edb7230673a6f62b87c1c563545e998426695038afbd4", size = 52214, upload-time = "2026-10-02T17:22:47.48Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/52/6c/9d1306fd232e4febcbe0f537f541a5320833c6e7353c5f82155be5ae728a/sdsstools-1.9.10.tar.gz", hash = "sha256:985485960b32cd2bb80673a4512d8e7c3a7671720d05a69eb63677c63cb4efe9", size = 53599, upload-time = "2026-12-23T21:25:02.003Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/93/59/268de551e9f2ad50a22ffa6a9db8f46dee27275b2d15746d19e62665da86/sdsstools-1.9.9-py3-none-any.whl", hash = "sha256:c19cb8e10080d22c09870dbe7c40fd940a9e7b28c9847586021af0286bbd2c3d", size = 59816, upload-time = "2026-10-02T17:22:45.855Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/45/7eb2b1ac02274f72a45c5dc92b6c1db63d60619cc3dfa9dd28bda9b834e4/sdsstools-1.9.10-py3-none-any.whl", hash = "sha256:7566f4fdf4d0010ed05ffc7c70176beb16572f50dc9cb44434c1c87ed517a18b", size = 59834, upload-time = "2026-12-23T21:25:00.671Z" },
 ]
 
 [[package]]

@@ -88,6 +88,8 @@ Run the smallest relevant validation for the scope of the change. Typical comman
 
 The database tests need a local PostgreSQL database called `sdss5db_jaeger_test` with the `q3c` extension, populated from the dumps in `tests/data/sdss5db/` (see `.github/workflows/test.yml`).
 
+To run the tests in parallel, first create a copy of the database for each worker, called `sdss5db_jaeger_test_gw0`, `sdss5db_jaeger_test_gw1`, etc. (for example with `createdb -T sdss5db_jaeger_test sdss5db_jaeger_test_gw0`), and then run `uv run pytest tests/ -n 4 --dist worksteal`. Without the copies, the database tests are skipped.
+
 ## Before finishing
 
 - Verify the relevant checks pass before claiming completion.
