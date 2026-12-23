@@ -984,7 +984,7 @@ wheels = [
 
 [[package]]
 name = "jaeger"
-version = "2.0.1a1"
+version = "2.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "adbc-driver-postgresql" },

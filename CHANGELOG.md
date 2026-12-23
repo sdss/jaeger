@@ -1,10 +1,10 @@
 # Changelog
 
-## Next release
+## 2.0.1 - December 23, 2026
 
 ### 🚀 New
 
-- Support connecting to `sdss6db`. The `sdssdb` models (`sdss5db` or `sdss6db`) are now selected from `database.dbname` in the configuration file. The default is still `sdss5db`. Requires `sdssdb>=1.1.4`.
+- Support connecting to `sdss6db`. The `sdssdb` models (`sdss5db` or `sdss6db`) are now selected from `database.dbname` in the configuration file. The default is still `sdss5db`. Requires `sdssdb>=1.2.0`.
 
 ### ✨ Improved
 
