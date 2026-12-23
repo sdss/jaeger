@@ -60,11 +60,6 @@ class ChillerBot(BaseBot):
             if not isinstance(self.ieb, IEB) or self.ieb.disabled is True:
                 return
 
-        if isinstance(self.fps.ieb, IEB):
-            fps_on = await self.fps.ieb.fps_is_on()
-        else:
-            fps_on = False
-
         failed: bool = False
 
         # Try up to 10 times since sometimes setting the temperature fails.
@@ -72,6 +67,11 @@ class ChillerBot(BaseBot):
             failed = False
 
             try:
+                if isinstance(self.fps.ieb, IEB):
+                    fps_on = await self.fps.ieb.fps_is_on()
+                else:
+                    fps_on = False
+
                 current_setpoint = (await dev.read())[0]
 
                 # If we are maintaining a fixed temperature, check if we
