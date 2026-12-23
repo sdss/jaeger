@@ -16,6 +16,7 @@
 
 ### ⚙️ Engineering
 
+- [#284](https://github.com/sdss/jaeger/pull/284): Run the tests in parallel in CI with `pytest-xdist`, using a copy of the test database for each worker. Requires `sdsstools>=1.9.10`, which fixes a deprecation warning when reading Yanny files with Python 3.13+.
 - [#285](https://github.com/sdss/jaeger/pull/285): Update the `ty: ignore` comments for the rules renamed in `ty` 1.5.0.
 
 ## 2.0.0 - December 21, 2026

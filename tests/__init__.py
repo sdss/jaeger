@@ -22,6 +22,11 @@ FPS_CALIBRATIONS_VERSION = "2024.04.01"
 # concurrently against different copies of the database.
 TEST_DATABASE = os.environ.get("JAEGER_TEST_DATABASE", "sdss5db_jaeger_test")
 
+# The tests modify and truncate tables, so when running in parallel with pytest-xdist
+# each worker needs its own copy of the database (e.g., sdss5db_jaeger_test_gw0).
+if _xdist_worker := os.environ.get("PYTEST_XDIST_WORKER"):
+    TEST_DATABASE = f"{TEST_DATABASE}_{_xdist_worker}"
+
 
 def check_database():
     """Checks the database connection and skips a test if not connected."""
