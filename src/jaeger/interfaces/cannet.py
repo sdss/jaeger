@@ -226,7 +226,7 @@ class CANNetBus(BusABC):
 
         return None
 
-    def send(self, msg, bus=None):  # ty: ignore[invalid-method-override]
+    def send(self, msg, bus=None):  # ty: ignore[incompatible-method-override]
         buses = bus or self.buses
         if not isinstance(buses, (list, tuple)):
             buses = [buses]

@@ -14,6 +14,10 @@
 
 - Always connect to the database with the parameters in the `database` section of the configuration. Previously, if `sdssdb` could connect automatically with its own profile when the models were imported, that connection was used and the configured database, user, and host were ignored.
 
+### ⚙️ Engineering
+
+- [#285](https://github.com/sdss/jaeger/pull/285): Update the `ty: ignore` comments for the rules renamed in `ty` 1.5.0.
+
 ## 2.0.0 - December 21, 2026
 
 ### 🚀 New

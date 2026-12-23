@@ -744,7 +744,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
             with opsdb.database.atomic():
                 opsdb.AssignmentToFocal.delete().where(
-                    opsdb.AssignmentToFocal.configuration_id == self.configuration_id  # ty: ignore[unresolved-attribute]
+                    opsdb.AssignmentToFocal.configuration_id == self.configuration_id  # ty: ignore[missing-attribute]
                 ).execute(opsdb.database)
 
                 configuration = opsdb.Configuration.get_by_id(self.configuration_id)
@@ -1449,7 +1449,7 @@ class DitheredConfiguration(BaseConfiguration[Assignment]):
             "dither_radius": radius,
         }
 
-    async def get_paths(self, collision_buffer: float | None = None):  # ty: ignore[invalid-method-override]
+    async def get_paths(self, collision_buffer: float | None = None):  # ty: ignore[incompatible-method-override]
         """Get trajectory paths."""
 
         self.robot_grid = self._initialise_grid(collision_buffer=collision_buffer)

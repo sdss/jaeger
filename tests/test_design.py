@@ -58,7 +58,7 @@ async def test_configuration_write(tmp_path: pathlib.Path):
 
     assert (
         opsdb.Configuration.select()
-        .where(opsdb.Configuration.design_id == 21637)  # ty: ignore[unresolved-attribute]
+        .where(opsdb.Configuration.design_id == 21637)  # ty: ignore[missing-attribute]
         .exists()
     )
 
