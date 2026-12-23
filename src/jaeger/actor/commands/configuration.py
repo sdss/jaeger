@@ -18,7 +18,6 @@ import peewee
 from astropy.time import Time
 
 from clu.parsers.click import timeout
-from sdssdb.peewee.sdss5db import opsdb
 
 from jaeger import config
 from jaeger.exceptions import JaegerError, TrajectoryError
@@ -32,7 +31,11 @@ from jaeger.target.configuration import (
 )
 from jaeger.target.design import Design
 from jaeger.target.tools import copy_summary_file, create_random_configuration
-from jaeger.utils.database import get_designid_from_queue, match_assignment_hash
+from jaeger.utils.database import (
+    get_designid_from_queue,
+    match_assignment_hash,
+    opsdb,
+)
 
 from . import jaeger_parser
 

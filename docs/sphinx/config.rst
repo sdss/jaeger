@@ -26,6 +26,13 @@ will update the ``cannet`` profile while modifying the remaining parameters.
 
 When running jaeger from the :ref:`CLI <cli>`, it is possible to pass a user configuration file by calling ``jaeger --config <CONFIG-FILE> ...``. If not provided, the configuration file discovery default to the above logic.
 
+The ``database`` section defines the connection to the SDSS database. The ``sdssdb`` models are selected from the name of the database: the ``sdss6db`` models are used if ``dbname`` contains ``sdss6db``, and the ``sdss5db`` models otherwise. For example, to use ``sdss6db``
+
+.. code-block:: yaml
+
+   database:
+     dbname: sdss6db
+
 To prevent the beta arms to take a value below 160 degrees (the point at which collisions are possible if the folded mode is :math:`\beta=180`) on can specify
 
 .. code-block:: yaml

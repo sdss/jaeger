@@ -23,7 +23,6 @@ import polars.selectors
 from astropy.table import Table
 
 from coordio.defaults import calibration
-from sdssdb.peewee.sdss5db import database
 from sdsstools import yanny
 from sdsstools.time import get_sjd
 
@@ -44,6 +43,7 @@ from jaeger.target.schemas import (
     CONFSUMMARY_PARQUET_ROUNDED_COLUMNS,
     CONFSUMMARY_PARQUET_SCHEMA,
 )
+from jaeger.utils.database import targetdb
 
 
 if TYPE_CHECKING:
@@ -894,7 +894,7 @@ def get_tonight_targets():
             JOIN {opsdb}.design_to_status d2s USING (design_id)
         WHERE mjd IS NOT NULL AND mjd >= {mjd}
         """,
-        database,
+        targetdb.database,
     )
 
     return df

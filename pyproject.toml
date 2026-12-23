@@ -14,7 +14,7 @@ dependencies = [
     "pymodbus>=3.7",
     "sdss-clu>=2.6.0",
     "sdsstools>=1.9.6",
-    "sdssdb>=0.13.5,<1.0.0",
+    "sdssdb>=1.1.4,<2.0.0",
     "sdss-kaiju>=1.4.2",
     "sdss-coordio>=1.19.0",
     "click_default_group>=1.2.2",
@@ -62,6 +62,10 @@ dev = [
 
 [tool.uv]
 package = true
+
+# TODO: remove when sdssdb 1.1.4, the first version with sdss6db, is released.
+[tool.uv.sources]
+sdssdb = { git = "https://github.com/sdss/sdssdb", branch = "main" }
 
 [tool.ruff]
 line-length = 88

@@ -36,7 +36,6 @@ from coordio.defaults import (
     calibration,
 )
 from kaiju import __version__ as kaiju_version
-from sdssdb.peewee.sdss5db import opsdb, targetdb
 from sdsstools._vendor.yanny import write_ndarray_to_yanny
 from sdsstools.time import get_sjd
 
@@ -67,7 +66,7 @@ from jaeger.target.tools import (
     write_confSummary_parquet,
 )
 from jaeger.utils import Timer
-from jaeger.utils.database import connect_database
+from jaeger.utils.database import connect_database, opsdb, targetdb
 from jaeger.utils.helpers import run_in_executor
 
 

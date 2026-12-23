@@ -45,6 +45,7 @@ from jaeger.target.configuration import (
 from jaeger.target.design import Design
 from jaeger.target.tools import get_wok_data
 from jaeger.testing import MockFPS
+from jaeger.utils.database import get_database_module
 
 from . import check_database
 
@@ -1066,6 +1067,39 @@ def test_design_get_target_data_no_database(
 
     with pytest.raises(RuntimeError, match="Database is not connected"):
         base_design.get_target_data()
+
+
+@pytest.mark.parametrize(
+    "dbname,bp,rp",
+    [("sdss5db", "bp", "rp"), ("sdss6db", "gaia_bp", "gaia_rp")],
+)
+def test_design_get_target_data_query(
+    monkeypatch: pytest.MonkeyPatch,
+    dbname: str,
+    bp: str,
+    rp: str,
+):
+    """The query uses the models and column names of the configured database."""
+
+    class QueryExecuted(Exception):
+        pass
+
+    def execute(query, *args, **kwargs):
+        raise QueryExecuted(query.sql()[0])
+
+    monkeypatch.setitem(config["database"], "dbname", dbname)
+    monkeypatch.setattr(design_mod, "connect_database", lambda db: True)
+    monkeypatch.setattr(get_database_module("targetdb").database, "execute", execute)
+
+    design = Design.__new__(Design)
+    design.design_id = DESIGN_ID
+
+    with pytest.raises(QueryExecuted) as err:
+        design.get_target_data()
+
+    query = str(err.value)
+    assert f'."{bp}" AS "bp"' in query
+    assert f'."{rp}" AS "rp"' in query
 
 
 @pytest.mark.parametrize(

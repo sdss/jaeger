@@ -18,13 +18,12 @@ import polars
 
 from coordio.defaults import calibration
 from coordio.utils import object_offset
-from sdssdb.peewee.sdss5db import targetdb
 
 from jaeger import config, log
 from jaeger.fps import FPS
 from jaeger.target.schemas import TARGET_DATA_SCHEMA
 from jaeger.target.too import add_targets_of_opportunity_to_design
-from jaeger.utils.database import connect_database
+from jaeger.utils.database import connect_database, targetdb
 from jaeger.utils.helpers import run_in_executor
 from jaeger.utils.utils import Timer
 
@@ -146,6 +145,13 @@ class Design:
         if connect_database(targetdb.database) is False:
             raise RuntimeError("Database is not connected.")
 
+        # In sdss6db the Gaia BP and RP columns are called gaia_bp and gaia_rp.
+        Magnitude: Any = targetdb.Magnitude
+        if hasattr(Magnitude, "gaia_bp"):
+            bp, rp = Magnitude.gaia_bp, Magnitude.gaia_rp
+        else:
+            bp, rp = Magnitude.bp, Magnitude.rp
+
         target_data = (
             targetdb.Design.select(
                 targetdb.Assignment.pk.alias("assignment_pk"),
@@ -162,13 +168,13 @@ class Design:
                 targetdb.Target.pmra,
                 targetdb.Target.pmdec,
                 targetdb.Target.parallax,
-                targetdb.Magnitude.bp,
+                bp.alias("bp"),
                 targetdb.Magnitude.g,
                 targetdb.Magnitude.h,
                 targetdb.Magnitude.i,
                 targetdb.Magnitude.z,
                 targetdb.Magnitude.r,
-                targetdb.Magnitude.rp,
+                rp.alias("rp"),
                 targetdb.Magnitude.gaia_g,
                 targetdb.Magnitude.j,
                 targetdb.Magnitude.k,

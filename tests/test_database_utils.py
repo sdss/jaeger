@@ -24,6 +24,7 @@ import jaeger.utils.database as database_mod
 from jaeger import config
 from jaeger.utils.database import (
     connect_database,
+    get_database_module,
     get_designid_from_queue,
     load_fields,
     load_holes,
@@ -73,6 +74,45 @@ def rollback():
 
 def _queue_positions(queue) -> list[tuple[int, int]]:
     return [(q.design_id, q.position) for q in queue.select().order_by(queue.position)]
+
+
+# --- get_database_module ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "dbname,package",
+    [
+        ("sdss5db", "sdss5db"),
+        ("sdss5db_jaeger_test", "sdss5db"),
+        ("sdss6db", "sdss6db"),
+        ("sdss6db_test", "sdss6db"),
+        (None, "sdss5db"),
+    ],
+)
+@pytest.mark.parametrize("schema", ["targetdb", "opsdb"])
+def test_get_database_module(
+    monkeypatch: pytest.MonkeyPatch,
+    dbname: str | None,
+    package: str,
+    schema: str,
+):
+    monkeypatch.setitem(config["database"], "dbname", dbname)
+
+    module = get_database_module(schema)
+
+    assert module.__name__ == f"sdssdb.peewee.{package}.{schema}"
+    assert module.database.__class__.__module__ == f"sdssdb.peewee.{package}"
+
+    # The proxy follows changes to the configuration made after it was imported.
+    assert getattr(database_mod, schema).database is module.database
+    assert schema in repr(getattr(database_mod, schema))
+
+
+def test_get_database_module_no_config(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delitem(config, "database")
+
+    module = get_database_module("targetdb")
+    assert module.__name__ == "sdssdb.peewee.sdss5db.targetdb"
 
 
 # --- connect_database / check_database -------------------------------------------

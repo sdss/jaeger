@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import importlib
 from functools import wraps
 from glob import glob
 
@@ -17,21 +18,70 @@ import peewee
 from astropy import table
 from astropy.io import fits
 
-from sdssdb.peewee.sdss5db import opsdb, targetdb
-
 from jaeger import config
 
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from sdssdb.connection import PeeweeDatabaseConnection
+    from sdssdb.peewee.sdss5db import opsdb, targetdb
+
 
 __all__ = [
     "connect_database",
+    "get_database_module",
     "get_designid_from_queue",
     "load_fields",
     "load_holes",
     "match_assignment_hash",
+    "opsdb",
+    "targetdb",
 ]
+
+
+def get_database_module(schema: str) -> ModuleType:
+    """Returns the ``sdssdb`` module with the models for a schema.
+
+    The models are those of ``sdss6db`` if the database name in the configuration
+    (``database.dbname``) contains ``sdss6db``. Otherwise uses ``sdss5db``.
+
+    Parameters
+    ----------
+    schema
+        The name of the schema module, for example ``targetdb``.
+
+    """
+
+    dbname = config.get("database", {}).get("dbname", None) or "sdss5db"
+    package = "sdss6db" if "sdss6db" in dbname else "sdss5db"
+
+    return importlib.import_module(f"sdssdb.peewee.{package}.{schema}")
+
+
+class _SchemaProxy:
+    """Forwards attribute access to the models of the configured database.
+
+    The database is resolved on each access, and not when the module is imported,
+    because the user configuration file can be loaded after ``jaeger`` is imported.
+
+    """
+
+    def __init__(self, schema: str):
+        self._schema = schema
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(get_database_module(self._schema), name)
+
+    def __repr__(self) -> str:
+        return f"<_SchemaProxy {self._schema!r}>"
+
+
+# For type checking we use the sdss5db models. The sdss6db ones are equivalent
+# for the models and columns used by jaeger, except when noted in the code.
+if not TYPE_CHECKING:
+    opsdb = _SchemaProxy("opsdb")
+    targetdb = _SchemaProxy("targetdb")
 
 
 def connect_database(database: PeeweeDatabaseConnection, force: bool = False):
