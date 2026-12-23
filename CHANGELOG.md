@@ -10,6 +10,10 @@
 
 - `migrate_confsummary_parquet.py` now also migrates the `confSummary` and `confSummaryF` files, converting the Yanny files if the Parquet version does not exist, and replaces the missing-data placeholders in existing Parquet files with nulls. The files are about 15% smaller, with the same schema and data. Adds progress reporting and a `--jobs` option, and silences the warning about missing wok calibrations. Requires [sdss-yanny-to-parquet](https://github.com/sdss/sdss-rs).
 
+### 🔧 Fixed
+
+- Always connect to the database with the parameters in the `database` section of the configuration. Previously, if `sdssdb` could connect automatically with its own profile when the models were imported, that connection was used and the configured database, user, and host were ignored.
+
 ## 2.0.0 - December 21, 2026
 
 ### 🚀 New

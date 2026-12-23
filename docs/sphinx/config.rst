@@ -33,6 +33,8 @@ The ``database`` section defines the connection to the SDSS database. The ``sdss
    database:
      dbname: sdss6db
 
+jaeger always connects with the parameters in this section, and does not use the ``sdssdb`` profiles to connect automatically. If the ``sdssdb`` models have already been imported and connected before jaeger uses them, that connection is kept.
+
 To prevent the beta arms to take a value below 160 degrees (the point at which collisions are possible if the folded mode is :math:`\beta=180`) on can specify
 
 .. code-block:: yaml

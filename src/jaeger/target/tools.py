@@ -43,7 +43,7 @@ from jaeger.target.schemas import (
     CONFSUMMARY_PARQUET_ROUNDED_COLUMNS,
     CONFSUMMARY_PARQUET_SCHEMA,
 )
-from jaeger.utils.database import targetdb
+from jaeger.utils.database import connect_database, targetdb
 
 
 if TYPE_CHECKING:
@@ -882,6 +882,9 @@ def configuration_to_dataframe(
 
 def get_tonight_targets():
     """Returns a list of ``catalogids`` observed tonight."""
+
+    if connect_database(targetdb.database) is False:
+        raise RuntimeError("Cannot connect to database.")
 
     observatory = config["observatory"]
     mjd = get_sjd(observatory)

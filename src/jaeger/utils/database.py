@@ -18,6 +18,8 @@ import peewee
 from astropy import table
 from astropy.io import fits
 
+import sdssdb
+
 from jaeger import config
 
 
@@ -46,6 +48,9 @@ def get_database_module(schema: str) -> ModuleType:
     The models are those of ``sdss6db`` if the database name in the configuration
     (``database.dbname``) contains ``sdss6db``. Otherwise uses ``sdss5db``.
 
+    Importing the module does not connect to the database. Use `.connect_database`
+    to connect with the parameters in the configuration.
+
     Parameters
     ----------
     schema
@@ -56,7 +61,15 @@ def get_database_module(schema: str) -> ModuleType:
     dbname = config.get("database", {}).get("dbname", None) or "sdss5db"
     package = "sdss6db" if "sdss6db" in dbname else "sdss5db"
 
-    return importlib.import_module(f"sdssdb.peewee.{package}.{schema}")
+    # By default sdssdb connects to the database when the models are first imported,
+    # using its own profiles. That would leave a live connection that ignores the
+    # jaeger configuration and that connect_database() would not replace.
+    autoconnect = sdssdb.autoconnect
+    sdssdb.autoconnect = False  # ty: ignore[invalid-assignment]
+    try:
+        return importlib.import_module(f"sdssdb.peewee.{package}.{schema}")
+    finally:
+        sdssdb.autoconnect = autoconnect
 
 
 class _SchemaProxy:
@@ -362,6 +375,7 @@ def load_fields(
         targetdb.Assignment.insert_many(insert_data).execute(targetdb.database)
 
 
+@check_database
 def match_assignment_hash(design_id1: int, design_id2: int):
     """Checks if the assignment hashes of two designs match."""
 

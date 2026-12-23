@@ -678,6 +678,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         if self.configuration_id is None:
             return False
 
+        if connect_database(opsdb.database) is False:
+            raise RuntimeError("Cannot connect to database.")
+
         return (
             opsdb.Configuration.select()
             .where(opsdb.Configuration.configuration_id == self.configuration_id)

@@ -10,7 +10,10 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -113,6 +116,36 @@ def test_get_database_module_no_config(monkeypatch: pytest.MonkeyPatch):
 
     module = get_database_module("targetdb")
     assert module.__name__ == "sdssdb.peewee.sdss5db.targetdb"
+
+
+@pytest.mark.parametrize("dbname", ["sdss5db", "sdss6db"])
+def test_get_database_module_does_not_autoconnect(dbname: str):
+    """The models must not connect with the sdssdb profile when imported."""
+
+    # Use a new process because sdssdb only autoconnects the first time that the
+    # models are imported.
+    code = f"""
+from unittest.mock import patch
+
+import sdssdb
+from sdssdb.connection import PeeweeDatabaseConnection
+
+from jaeger import config
+from jaeger.utils.database import connect_database, targetdb
+
+config["database"]["dbname"] = {dbname!r}
+
+with patch.object(PeeweeDatabaseConnection, "connect") as connect:
+    database = targetdb.database
+    connect.assert_not_called()
+    assert sdssdb.autoconnect is True
+
+    connect_database(database)
+    connect.assert_called_once_with(**config["database"])
+"""
+
+    env = {k: v for k, v in os.environ.items() if k != "SDSSDB_AUTOCONNECT"}
+    subprocess.run([sys.executable, "-c", code], env=env, check=True, timeout=60)
 
 
 # --- connect_database / check_database -------------------------------------------
