@@ -86,6 +86,7 @@ def setup_config(ieb_config_file: str, logs_dir: pathlib.Path):
     config["ieb"]["config"] = ieb_config_file
     config["fps"]["start_pollers"] = True
     config["fps"]["use_lock"] = False
+    config["fps"]["disabled_state_file"] = None
 
     # Redirect all the files written by jaeger to a temporary directory.
     for section, subsection in [

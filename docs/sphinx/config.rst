@@ -35,6 +35,13 @@ The ``database`` section defines the connection to the SDSS database. The ``sdss
 
 jaeger always connects with the parameters in this section, and does not use the ``sdssdb`` profiles to connect automatically. If the ``sdssdb`` models have already been imported and connected before jaeger uses them, that connection is kept.
 
+Positioners can be permanently disabled by adding them to ``fps.disabled_positioners``. Positioners disabled with the ``disable`` actor command are saved, with the date, commander, and optional ``--reason``, to the JSON file defined in ``fps.disabled_state_file``, and remain disabled after a restart until the ``enable`` command is used. To disable a positioner only until the next restart use ``disable --temporary``. If the file exists but cannot be read, jaeger will not start: fix the file, or remove it to start without manually disabled positioners. Set the option to ``null`` to not save the list.
+
+.. code-block:: yaml
+
+   fps:
+     disabled_state_file: /data/logs/jaeger/disabled_positioners.json
+
 To prevent the beta arms to take a value below 160 degrees (the point at which collisions are possible if the folded mode is :math:`\beta=180`) on can specify
 
 .. code-block:: yaml

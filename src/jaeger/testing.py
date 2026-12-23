@@ -38,6 +38,9 @@ class VirtualFPS(jaeger.FPS):
 
     """
 
+    # Never read or modify the list of disabled positioners of the real array.
+    persist_disabled = False
+
     def __post_init__(self):
         self.can = "virtual"
         self.ieb = True

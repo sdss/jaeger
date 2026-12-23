@@ -30,6 +30,14 @@ jaeger.chiller
    :show-inheritance:
 
 
+jaeger.disabled
+---------------
+
+.. automodule:: jaeger.disabled
+   :members:
+   :show-inheritance:
+
+
 jaeger.fps
 ----------
 
