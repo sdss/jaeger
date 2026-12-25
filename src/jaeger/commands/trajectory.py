@@ -26,6 +26,7 @@ from sdsstools.time import get_sjd
 
 from jaeger import config, log
 from jaeger.commands import Command, CommandID
+from jaeger.commands.base import SuperMessage
 from jaeger.exceptions import JaegerUserWarning, TrajectoryError
 from jaeger.ieb import IEB
 from jaeger.maskbits import FPSStatus, ResponseCode
@@ -418,8 +419,10 @@ class Trajectory:
 
         self.move_time = 0.0
 
-        await self.fps.stop_trajectory()
-        await self.fps.stop_trajectory(clear_flags=True)
+        # If the positioners are idle there is no need to give them time to stop.
+        idle = bool(self.fps.status & FPSStatus.IDLE)
+        await self.fps.stop_trajectory(wait_for_replies=idle)
+        await self.fps.stop_trajectory(clear_flags=True, wait_for_replies=idle)
 
         if not await self.fps.update_status(timeout=1.0):
             self.failed = True
@@ -840,3 +843,16 @@ class StopTrajectory(Command):
     command_id = CommandID.STOP_TRAJECTORY
     broadcastable = True
     safe = True
+
+    def _generate_messages_internal(self):
+        """Generates the messages without using the UID pool for broadcasts.
+
+        Broadcasts always use UID 0, so only one can normally be running. A stop must
+        always be sent, even if another one is still waiting for replies.
+
+        """
+
+        if self.is_broadcast:
+            return [SuperMessage(self, positioner_id=0, uid=0, data=self.data[0][0])]
+
+        return super()._generate_messages_internal()

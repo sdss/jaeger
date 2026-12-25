@@ -28,8 +28,11 @@ from jaeger.commands.bootloader import GetFirmwareVersion
 from jaeger.commands.trajectory import StartTrajectory
 from jaeger.exceptions import FPSLockedError, JaegerError, JaegerUserWarning
 from jaeger.fps import FPS, BaseFPS
-from jaeger.maskbits import FPSStatus, PositionerStatus, ResponseCode
+from jaeger.maskbits import CommandStatus, FPSStatus, PositionerStatus, ResponseCode
 from jaeger.testing import VirtualFPS
+
+
+fps_module = importlib.import_module("jaeger.fps")
 
 
 @pytest.mark.usefixtures("vpositioners")
@@ -991,6 +994,56 @@ async def test_stop_trajectory(fps, vpositioners, mocker):
 
     await fps.stop_trajectory()
     assert send_command.call_args.args[0] == "SEND_TRAJECTORY_ABORT"
+
+
+@pytest.mark.parametrize("clear_flags", [True, False])
+async def test_stop_trajectory_wait_for_replies(fps, mocker, clear_flags):
+    sleep = mocker.spy(fps_module.asyncio, "sleep")
+    send_command = mocker.spy(fps, "send_command")
+
+    await fps.stop_trajectory(clear_flags=clear_flags, wait_for_replies=True)
+
+    # All the positioners replied and there was no fixed wait.
+    command = send_command.spy_return
+    assert command.status == CommandStatus.DONE
+    assert len(command.replies) == len(fps)
+    assert mocker.call(fps_module.STOP_DELAY) not in sleep.call_args_list
+
+    # By default the wait is fixed.
+    await fps.stop_trajectory(clear_flags=clear_flags)
+    assert send_command.spy_return.timeout == 0
+    assert mocker.call(fps_module.STOP_DELAY) in sleep.call_args_list
+
+
+@pytest.mark.parametrize("clear_flags", [True, False])
+async def test_stop_trajectory_no_reply(fps, vpositioners, mocker, clear_flags):
+    mocker.patch.object(fps_module, "STOP_DELAY", 0.1)
+    mocker.patch.object(vpositioners[1], "process_message")
+    send_command = mocker.spy(fps, "send_command")
+
+    # Does not fail or wait forever if a positioner does not reply.
+    await fps.stop_trajectory(clear_flags=clear_flags, wait_for_replies=True)
+
+    command = send_command.spy_return
+    assert command.status == CommandStatus.TIMEDOUT
+    assert len(command.replies) == len(fps) - 1
+
+
+async def test_stop_trajectory_overlap(fps, vpositioners, mocker):
+    mocker.patch.object(fps_module, "STOP_DELAY", 0.1)
+    stopped = mocker.spy(vpositioners[1], "stop_trajectory")
+
+    # A stop is sent even if another one is still waiting for replies.
+    first = asyncio.create_task(
+        fps.stop_trajectory(clear_flags=True, wait_for_replies=True)
+    )
+    await asyncio.sleep(0)
+    assert not first.done()
+
+    await fps.stop_trajectory(clear_flags=True)
+    await first
+
+    assert stopped.call_count == 2
 
 
 async def test_abort(fps, mocker):

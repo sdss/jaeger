@@ -28,7 +28,7 @@ from jaeger.commands.trajectory import (
     send_trajectory,
 )
 from jaeger.exceptions import JaegerError, JaegerUserWarning, TrajectoryError
-from jaeger.maskbits import PositionerStatus, ResponseCode
+from jaeger.maskbits import FPSStatus, PositionerStatus, ResponseCode
 from jaeger.utils import bytes_to_int
 
 
@@ -354,8 +354,8 @@ async def test_send(vfps, vpositioners, no_stop):
 
     # Stops trajectories (without and with clearing the flags) before sending.
     assert [call.kwargs for call in no_stop.call_args_list] == [
-        {},
-        {"clear_flags": True},
+        {"wait_for_replies": True},
+        {"clear_flags": True, "wait_for_replies": True},
     ]
 
     # The virtual positioners have received the data.
@@ -367,6 +367,23 @@ async def test_send(vfps, vpositioners, no_stop):
 
     # But they have not moved.
     assert vpositioners[1].position == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "status, idle",
+    [(FPSStatus.IDLE, True), (FPSStatus.MOVING, False), (FPSStatus.COLLIDED, False)],
+)
+async def test_send_stop_wait(vfps, no_stop, status, idle):
+    vfps.set_status((vfps.status & ~FPSStatus.STATUS_BITS) | status)
+
+    traj = Trajectory(vfps, {1: TRAJ_1})
+    await traj.send(allow_retry=False)
+
+    # The fixed wait is only skipped if the positioners were idle.
+    assert [call.kwargs for call in no_stop.call_args_list] == [
+        {"wait_for_replies": idle},
+        {"clear_flags": True, "wait_for_replies": idle},
+    ]
 
 
 async def test_send_many_points(vfps, vpositioners, no_stop):

@@ -14,6 +14,7 @@
 - Reduce the time needed to load a design by about one second by calculating the magnitude loss tables used for the target offsets only once, and speed up the creation of the fibre table.
 - Reduce the overhead of processing the replies to CAN commands with many messages, including sending trajectories and updating the status of the positioners.
 - Plan trajectories and create snapshots in a pool of processes that are reused, instead of starting a new process each time. The processes use the current configuration, including files loaded with `--config`, and are started with the `spawn` method on all platforms.
+- Reduce the time needed to send a trajectory by up to one second. If the positioners are idle, the two stop commands sent before the trajectory now wait for the replies, for up to 0.5 seconds, instead of always waiting 0.5 seconds each. Other stop commands, including those sent when a collision is detected, are not modified.
 - Do not block the event loop while the executors shut down.
 
 ### 🔧 Fixed
