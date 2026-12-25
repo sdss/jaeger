@@ -13,6 +13,7 @@ import json
 import pathlib
 from collections.abc import Iterable
 from time import time
+from uuid import uuid4
 
 from typing import TYPE_CHECKING, Any
 
@@ -1248,13 +1249,14 @@ def _write_json(path: pathlib.Path, data: dict[str, Any]):
     """Writes a minimised JSON file.
 
     The file is moved to its final location once complete, so that other processes
-    never see a partially written file.
+    never see a partially written file. The temporary file has a unique name since
+    several commands may be writing the same configuration at the same time.
 
     """
 
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    tmp_path = path.with_name(f".{path.name}.tmp")
+    tmp_path = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
         tmp_path.write_text(json.dumps(data, separators=(",", ":")))
         tmp_path.replace(path)

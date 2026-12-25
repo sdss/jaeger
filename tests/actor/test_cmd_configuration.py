@@ -23,6 +23,7 @@ import copy
 import importlib
 import json
 import pathlib
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -1745,6 +1746,42 @@ async def test_describe_save(
     assert data["fibermap"]["holeId"] == fibermap["holeId"].tolist()
 
     assert list(mjd_path.iterdir()) == [path]
+
+
+async def test_describe_save_concurrent(
+    actor,
+    actor_fps: ActorMockFPS,
+    new_configuration,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+):
+    """Several clients can save the same configuration at the same time."""
+
+    monkeypatch.setitem(config["fps"], "configuration_json_path", str(tmp_path))
+    actor_fps._configuration = new_configuration(ingest=True)
+
+    # Wait until both commands have written their temporary files before moving them.
+    barrier = threading.Barrier(2, timeout=10)
+    replace = pathlib.Path.replace
+
+    def synced_replace(self, target):
+        barrier.wait()
+        return replace(self, target)
+
+    monkeypatch.setattr(pathlib.Path, "replace", synced_replace)
+
+    commands = await asyncio.gather(
+        run(actor, "configuration describe --save"),
+        run(actor, "configuration describe --save"),
+    )
+    assert all(command.status.did_succeed for command in commands)
+
+    paths = get_keyword(actor, "configuration_json_file")
+    assert len(paths) == 2 and paths[0] == paths[1]
+
+    path = pathlib.Path(paths[0])
+    assert len(json.loads(path.read_text())["fibermap"]["holeId"]) == 1500
+    assert list(path.parent.iterdir()) == [path]
 
 
 async def test_describe_save_fails(
