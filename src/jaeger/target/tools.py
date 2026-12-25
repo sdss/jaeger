@@ -53,6 +53,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "confSummary_to_dataframe",
+    "confSummary_to_dict",
     "configuration_to_dataframe",
     "copy_summary_file",
     "get_confSummaryS_path",
@@ -723,6 +724,54 @@ def confSummary_to_dataframe(
     data = round_confSummary_dataframe(data)
 
     return data.sort(["positionerId", "fiberType"])
+
+
+def confSummary_to_dict(
+    header: Mapping[str, Any],
+    fibermap: numpy.ndarray | Table,
+) -> dict[str, dict[str, Any]]:
+    """Converts the ``confSummary`` data to a JSON-serialisable dictionary.
+
+    Parameters
+    ----------
+    header
+        The header keyword-values of the summary file.
+    fibermap
+        The ``FIBERMAP`` table of the summary file.
+
+    Returns
+    -------
+    data
+        A dictionary with keys ``header``, with the header keyword-values, and
+        ``fibermap``, a mapping of column name to the list of values for all the
+        fibres. Null and non-finite values are replaced with -999, as in the
+        ``confSummary`` files.
+
+    """
+
+    def to_native(value: Any) -> Any:
+        if value is None:
+            return -999
+        if isinstance(value, numpy.ndarray):
+            return [to_native(item) for item in value]
+        if isinstance(value, numpy.float32):
+            # Use the shortest representation instead of the float64 expansion.
+            value = float(str(value))
+        elif isinstance(value, numpy.generic):
+            value = value.item()
+        if isinstance(value, float) and not numpy.isfinite(value):
+            return -999.0
+        return value
+
+    table = numpy.asarray(fibermap)
+
+    return {
+        "header": {key: to_native(value) for key, value in header.items()},
+        "fibermap": {
+            name: [to_native(value) for value in table[name]]
+            for name in table.dtype.names or ()
+        },
+    }
 
 
 def write_confSummary_parquet(

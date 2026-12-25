@@ -1115,22 +1115,11 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
 
         """
 
-        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
-
-        skies_assigned: bool = False
-        skies_options = self._get_skies_options(assign_skies)
-        if skies_options is not None:
-            try:
-                n_skies = await run_in_executor(
-                    assign_skies_to_fibermap,
-                    fibermap,
-                    *skies_options,
-                )
-            except Exception as err:
-                self._log_skies_failed(err)
-            else:
-                skies_assigned = True
-                self._log_skies_assigned(n_skies)
+        header, fibermap, skies_assigned = await self.get_summary_data_async(
+            headers=headers,
+            fibre_data=fibre_data,
+            assign_skies=assign_skies,
+        )
 
         return self._write_summary_files(
             header,
@@ -1313,6 +1302,45 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
                     path_S.unlink()
         except Exception as err:
             warn(f"Failed updating the S flavour link for {path!s}: {err}")
+
+    async def get_summary_data_async(
+        self,
+        headers: dict | None = None,
+        fibre_data: polars.DataFrame | None = None,
+        assign_skies: bool | None = None,
+    ) -> tuple[dict, Table, bool]:
+        """Returns the data for the ``confSummary`` files, including assigned skies.
+
+        Same as `.get_summary_data`, but also assigns the sky carton to the
+        unassigned APOGEE fibres that are valid skies, if enabled. The skies mask
+        is read in an executor. See `.write_summary` for the parameters.
+
+        Returns
+        -------
+        summary_data
+            A tuple with the header dictionary, the ``FIBERMAP`` table, and
+            whether the skies were assigned.
+
+        """
+
+        header, fibermap = self.get_summary_data(headers=headers, fibre_data=fibre_data)
+
+        skies_assigned: bool = False
+        skies_options = self._get_skies_options(assign_skies)
+        if skies_options is not None:
+            try:
+                n_skies = await run_in_executor(
+                    assign_skies_to_fibermap,
+                    fibermap,
+                    *skies_options,
+                )
+            except Exception as err:
+                self._log_skies_failed(err)
+            else:
+                skies_assigned = True
+                self._log_skies_assigned(n_skies)
+
+        return header, fibermap, skies_assigned
 
     def _write_summary_yanny(
         self,
