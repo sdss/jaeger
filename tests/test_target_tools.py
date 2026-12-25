@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
@@ -28,9 +29,11 @@ from jaeger.fps import _FPS_INSTANCES, FPS
 from jaeger.target.configuration import Configuration, ManualConfiguration
 from jaeger.target.tools import (
     configuration_to_dataframe,
+    confSummary_to_dict,
     copy_summary_file,
     create_random_configuration,
     get_confSummaryS_path,
+    get_fibermap_table,
     get_tonight_targets,
     get_wok_data,
     read_confSummary,
@@ -572,3 +575,26 @@ def test_get_tonight_targets():
 
     assert isinstance(df, polars.DataFrame)
     assert df.columns == ["catalogid"]
+
+
+def test_confSummary_to_dict():
+    fibermap, default = get_fibermap_table(2)
+    for ii in range(2):
+        fibermap[ii] = tuple(default.values())
+
+    fibermap["alpha"][0] = 10.1
+    fibermap["xwok"][0] = numpy.nan
+    fibermap["mag"][0] = [1.1, numpy.inf, 2, 3, 4]
+
+    header = {"design_id": None, "MJD": numpy.int64(61000), "pa": numpy.nan}
+    data = confSummary_to_dict(header, fibermap)
+
+    assert data["header"] == {"design_id": -999, "MJD": 61000, "pa": -999.0}
+    assert list(data["fibermap"]) == list(default)
+    assert data["fibermap"]["alpha"] == [10.1, -999.0]
+    assert data["fibermap"]["xwok"] == [-999.0, -999.0]
+    assert data["fibermap"]["mag"][0] == [1.1, -999.0, 2.0, 3.0, 4.0]
+    assert data["fibermap"]["holeId"] == ["", ""]
+
+    # Must be valid JSON.
+    json.dumps(data, allow_nan=False)

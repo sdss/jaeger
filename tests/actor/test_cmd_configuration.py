@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import importlib
+import json
 import pathlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -31,6 +32,7 @@ import numpy
 import pytest
 
 import clu.testing
+from clu.legacy.types.parser import ActorReplyParser
 from sdssdb.peewee.sdss5db import opsdb
 from sdsstools import yanny
 
@@ -1614,3 +1616,204 @@ async def test_fake_field(actor):
 
     loaded = get_keyword(actor, "configuration_loaded")[0].split(",")
     assert loaded[:6] == ["-999", "-999", "-999", "10.5", "-20.0", "45.0"]
+
+
+# --- configuration describe --------------------------------------------------------
+
+
+def parse_reply(reply: str):
+    """Parses the body of a reply with the parser that the Tron clients use."""
+
+    parser: Any = ActorReplyParser()
+    return parser.parse(f"1 1 i {reply}").keywords[0].values
+
+
+@pytest.mark.parametrize("debug", [False, True])
+async def test_describe(actor, actor_fps: ActorMockFPS, new_configuration, debug: bool):
+    configuration = new_configuration(ingest=True)
+    actor_fps._configuration = configuration
+
+    flag = " --debug" if debug else ""
+    command = await run(actor, f"configuration describe{flag}")
+    assert command.status.did_succeed
+
+    replies = [
+        reply
+        for reply in actor.mock_replies
+        if "configuration_header" in reply or "configuration_fibermap" in reply
+    ]
+    assert len(replies) == 1501
+    assert {reply.flag for reply in replies} == {"d" if debug else "i"}
+
+    schema = actor.model.schema["properties"]
+    header, fibermap = configuration.get_summary_data()
+
+    # The header is output once, before the fibermap.
+    header_values = parse_reply(f"k={replies[0]['configuration_header']}")
+    header_titles = [item["title"] for item in schema["configuration_header"]["items"]]
+    assert header_titles == list(header)
+    assert len(header_values) == len(header)
+    assert int(header_values[0]) == configuration.configuration_id
+    assert header_values[header_titles.index("instruments")] == "BOSS APOGEE"
+
+    # The columns match the schema, with mag expanded.
+    titles = [item["title"] for item in schema["configuration_fibermap"]["items"]]
+    columns: list[str] = []
+    for column in fibermap.colnames:
+        columns += [f"mag_{b}" for b in "ugriz"] if column == "mag" else [column]
+    assert titles == columns
+
+    # Check an assigned row and one without a target, which has empty strings.
+    for assigned in [0, 1]:
+        idx = int(numpy.where(fibermap["assigned"] == assigned)[0][0])
+        values = parse_reply(f"k={replies[idx + 1]['configuration_fibermap']}")
+        assert len(values) == len(titles)
+
+        row = dict(zip(titles, values))
+        assert int(row["positionerId"]) == fibermap["positionerId"][idx]
+        assert row["holeId"] == fibermap["holeId"][idx]
+        assert row["firstcarton"] == fibermap["firstcarton"][idx]
+        assert int(row["catalogid"]) == fibermap["catalogid"][idx]
+        assert float(row["ra"]) == fibermap["ra"][idx]
+        assert float(row["mag_g"]) == pytest.approx(fibermap["mag"][idx][1])
+
+
+async def test_describe_json(actor, actor_fps: ActorMockFPS, new_configuration):
+    configuration = new_configuration(ingest=True)
+    configuration.extra_summary_data = {"robostrategy_run": "it's a test"}
+    actor_fps._configuration = configuration
+
+    command = await run(actor, "configuration describe --json --debug")
+    assert command.status.did_succeed
+
+    assert get_keyword(actor, "configuration_fibermap") == []
+    replies = [reply for reply in actor.mock_replies if "configuration_json" in reply]
+    assert len(replies) == 1
+    assert replies[0].flag == "d"
+
+    # The string is recovered by the Tron parser as a single, valid JSON value.
+    values = parse_reply(f"k={replies[0]['configuration_json']}")
+    assert len(values) == 1
+    data = json.loads(values[0])
+    assert values[0] == json.dumps(data, separators=(",", ":")).replace("'", "\\u0027")
+
+    header, fibermap = configuration.get_summary_data()
+    assert list(data["header"]) == list(header)
+    assert data["header"]["robostrategy_run"] == "it's a test"
+    assert list(data["fibermap"]) == fibermap.colnames
+    assert data["fibermap"]["holeId"] == fibermap["holeId"].tolist()
+    assert data["fibermap"]["ra"] == fibermap["ra"].tolist()
+    numpy.testing.assert_allclose(data["fibermap"]["mag"], fibermap["mag"], rtol=1e-6)
+
+
+@pytest.mark.parametrize("flags", ["--save", "--json --save --debug"])
+async def test_describe_save(
+    actor,
+    actor_fps: ActorMockFPS,
+    new_configuration,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    flags: str,
+):
+    monkeypatch.setitem(config["fps"], "configuration_json_path", str(tmp_path))
+
+    configuration = new_configuration(ingest=True)
+    actor_fps._configuration = configuration
+    header, fibermap = configuration.get_summary_data()
+
+    mjd_path = tmp_path / str(header["MJD"])
+    path = mjd_path / f"configuration-{configuration.configuration_id}.json"
+
+    # An existing file is replaced.
+    mjd_path.mkdir()
+    path.write_text("old")
+
+    command = await run(actor, f"configuration describe {flags}")
+    assert command.status.did_succeed
+
+    # Only the path is output.
+    assert get_keyword(actor, "configuration_json_file") == [str(path)]
+    assert get_keyword(actor, "configuration_json") == []
+    assert get_keyword(actor, "configuration_header") == []
+    assert get_keyword(actor, "configuration_fibermap") == []
+
+    reply = next(rr for rr in actor.mock_replies if "configuration_json_file" in rr)
+    assert reply.flag == ("d" if "--debug" in flags else "i")
+
+    data = json.loads(path.read_text())
+    assert data["header"]["configuration_id"] == configuration.configuration_id
+    assert data["fibermap"]["holeId"] == fibermap["holeId"].tolist()
+
+    assert list(mjd_path.iterdir()) == [path]
+
+
+async def test_describe_save_fails(
+    actor,
+    actor_fps: ActorMockFPS,
+    new_configuration,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+):
+    # The path is a file, so the directory cannot be created.
+    not_dir = tmp_path / "file"
+    not_dir.touch()
+    monkeypatch.setitem(config["fps"], "configuration_json_path", str(not_dir))
+
+    actor_fps._configuration = new_configuration(ingest=True)
+    command = await run(actor, "configuration describe --save")
+
+    assert command.status.did_fail
+    assert "Failed saving configuration" in replies_text(actor)
+    assert get_keyword(actor, "configuration_json_file") == []
+
+
+async def test_describe_skies(
+    actor,
+    actor_fps: ActorMockFPS,
+    new_configuration,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The skies are assigned as in the summary file."""
+
+    def assign_skies(fibermap, mask, carton):
+        fibermap["firstcarton"][0] = carton
+        return 1
+
+    monkeypatch.setattr(configuration_mod, "assign_skies_to_fibermap", assign_skies)
+    monkeypatch.setitem(
+        jaeger.config["configuration"],
+        "summary_files",
+        {"assign_skies": True, "skies_mask": "mask", "skies_carton": "sky"},
+    )
+
+    actor_fps._configuration = new_configuration(ingest=True)
+    await run(actor, "configuration describe --json")
+
+    data = json.loads(get_keyword(actor, "configuration_json")[0].strip("'"))
+    assert data["fibermap"]["firstcarton"][0] == "sky"
+
+
+async def test_describe_no_configuration(actor):
+    command = await run(actor, "configuration describe")
+
+    assert command.status.did_fail
+    assert "A configuration must first be loaded" in replies_text(actor)
+
+
+async def test_describe_not_ingested(actor, actor_fps: ActorMockFPS, new_configuration):
+    actor_fps._configuration = new_configuration()
+    command = await run(actor, "configuration describe")
+
+    assert command.status.did_fail
+    assert "has not been ingested" in replies_text(actor)
+
+
+async def test_describe_fails(actor, actor_fps: ActorMockFPS, new_configuration):
+    configuration = new_configuration(ingest=True)
+    configuration.get_summary_data = MagicMock(side_effect=JaegerError("bad data"))
+    actor_fps._configuration = configuration
+
+    command = await run(actor, "configuration describe")
+
+    assert command.status.did_fail
+    assert "Failed describing configuration: bad data" in replies_text(actor)

@@ -93,6 +93,7 @@ def setup_config(ieb_config_file: str, logs_dir: pathlib.Path):
         ("actor", "log_dir"),
         ("fps", "snapshot_path"),
         ("fps", "configuration_snapshot_path"),
+        ("fps", "configuration_json_path"),
         ("fps", "robot_grid_dumps"),
         ("positioner", "trajectory_dump_path"),
         ("fvc", "log_dir"),

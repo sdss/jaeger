@@ -8,9 +8,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import pathlib
+from collections.abc import Iterable
 from time import time
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 import numpy
@@ -30,12 +34,17 @@ from jaeger.target.configuration import (
     ManualConfiguration,
 )
 from jaeger.target.design import Design
-from jaeger.target.tools import copy_summary_file, create_random_configuration
+from jaeger.target.tools import (
+    confSummary_to_dict,
+    copy_summary_file,
+    create_random_configuration,
+)
 from jaeger.utils.database import (
     get_designid_from_queue,
     match_assignment_hash,
     opsdb,
 )
+from jaeger.utils.helpers import run_in_executor
 
 from . import jaeger_parser
 
@@ -1144,3 +1153,128 @@ async def fake_field(
     )
 
     return command.finish()
+
+
+@configuration.command()
+@click.option(
+    "--table/--json",
+    "table",
+    default=True,
+    help="Output the header and then each fibermap row in a different message "
+    "(default), or the entire configuration as a single, minimised JSON string.",
+)
+@click.option(
+    "--save",
+    is_flag=True,
+    help="Save the JSON string to a file and output only the path to the file.",
+)
+@click.option(
+    "--debug",
+    is_flag=True,
+    help="Output the messages with debug level.",
+)
+async def describe(
+    command: Command[JaegerActor],
+    fps: FPS,
+    table: bool = True,
+    save: bool = False,
+    debug: bool = False,
+):
+    """Outputs the header and fibermap of the loaded configuration.
+
+    The header keywords and fibermap columns are the same as in the confSummary
+    file. The values are those of the current configuration; they are not read
+    from the file. With --json, the fibermap is a mapping of column name to the
+    list of values for all the fibres.
+
+    With --save, the same JSON is written to <MJD>/configuration-<ID>.json in the
+    directory set in fps.configuration_json_path, replacing the file if it exists.
+
+    """
+
+    if fps.configuration is None:
+        return command.fail(error="A configuration must first be loaded.")
+
+    if fps.configuration.configuration_id is None:
+        return command.fail(error="The configuration has not been ingested.")
+
+    try:
+        header, fibermap, _ = await fps.configuration.get_summary_data_async()
+        data = confSummary_to_dict(header, fibermap)
+    except Exception as err:
+        return command.fail(error=f"Failed describing configuration: {err}")
+
+    level = "d" if debug else "i"
+
+    if save:
+        path = (
+            pathlib.Path(config["fps"]["configuration_json_path"])
+            / str(data["header"]["MJD"])
+            / f"configuration-{fps.configuration.configuration_id}.json"
+        )
+
+        try:
+            await run_in_executor(_write_json, path, data)
+        except Exception as err:
+            return command.fail(error=f"Failed saving configuration to {path}: {err}")
+
+        command.write(level, configuration_json_file=str(path))
+        return command.finish()
+
+    if not table:
+        # Single-quote the string so that the double quotes in the JSON do not need
+        # to be escaped. Single quotes can only appear inside JSON strings.
+        json_data = json.dumps(data, separators=(",", ":")).replace("'", "\\u0027")
+        command.write(level, configuration_json=f"'{json_data}'", write_to_log=False)
+        return command.finish()
+
+    command.write(level, configuration_header=_quote_strings(data["header"].values()))
+
+    for ii, row in enumerate(zip(*data["fibermap"].values())):
+        command.write(
+            level,
+            configuration_fibermap=_quote_strings(row),
+            write_to_log=False,
+        )
+
+        # Do not block the event loop while outputting all the rows.
+        if ii % 50 == 0:
+            await asyncio.sleep(0)
+
+    return command.finish()
+
+
+def _write_json(path: pathlib.Path, data: dict[str, Any]):
+    """Writes a minimised JSON file.
+
+    The file is moved to its final location once complete, so that other processes
+    never see a partially written file.
+
+    """
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    tmp_path = path.with_name(f".{path.name}.tmp")
+    try:
+        tmp_path.write_text(json.dumps(data, separators=(",", ":")))
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _quote_strings(values: Iterable[Any]) -> list[Any]:
+    """Flattens a list of values and quotes the strings.
+
+    CLU only quotes strings with spaces, but empty strings or strings with commas
+    also need to be quoted to be parsed as a single value.
+
+    """
+
+    output: list[Any] = []
+    for value in values:
+        if isinstance(value, list):
+            output.extend(_quote_strings(value))
+        else:
+            output.append(json.dumps(value) if isinstance(value, str) else value)
+
+    return output
