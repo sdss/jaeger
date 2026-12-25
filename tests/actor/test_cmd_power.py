@@ -317,3 +317,47 @@ async def test_power_sequence_invalid_relay(actor, test_command):
 
     assert test_command.status.did_fail
     assert "Invalid relay" in test_command.replies[-1].message["error"]
+
+
+# Uncommanded positioner status
+
+
+@pytest.mark.parametrize("mode", ["on", "off"])
+async def test_power_outputs_positioner_status(actor, vpositioners, mode):
+    """The status of all the positioners is broadcast after reinitialising."""
+
+    fps = actor.fps
+    pids = sorted(vpositioners)
+
+    # Before initialising the FPS has the positioners from before the command.
+    async def initialise():
+        assert not any("positioner_status" in reply for reply in actor.mock_replies)
+        if mode == "off":
+            fps.clear()
+
+    fps.initialise.side_effect = initialise
+
+    command = await invoke(actor, f"power {mode}")
+    assert command.status.did_succeed
+    fps.initialise.assert_called_once()
+
+    n_positioners = [rr for rr in actor.mock_replies if "n_positioners" in rr]
+    status = [rr for rr in actor.mock_replies if "positioner_status" in rr]
+
+    expected = pids if mode == "on" else []
+    assert [rr["n_positioners"] for rr in n_positioners] == [str(len(expected))]
+    assert [int(rr["positioner_status"].split(",")[0]) for rr in status] == expected
+
+    # The replies are not associated with the command.
+    for reply in n_positioners + status:
+        assert reply.user_id == 0
+        assert reply.command_id == 0
+
+
+async def test_power_device_no_positioner_status(actor):
+    """Powering a single device does not reinitialise or output the positioners."""
+
+    command = await invoke(actor, "power on PS1")
+    assert command.status.did_succeed
+
+    assert not any("positioner_status" in reply for reply in actor.mock_replies)

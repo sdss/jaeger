@@ -7,6 +7,10 @@
 - [#286](https://github.com/sdss/jaeger/pull/286): Positioners disabled with the `disable` actor command now remain disabled after restarting jaeger, until they are enabled with `enable`. The list is saved to the JSON file set in the new `fps.disabled_state_file` configuration option, and reported as a warning when the FPS is initialised. If the file exists but cannot be read, jaeger will not start. `disable` accepts `--temporary`, to disable positioners only until the next restart, and `--reason`.
 - [#287](https://github.com/sdss/jaeger/pull/287): Add the `configuration describe` actor command, which outputs the header and fibermap of the loaded configuration with the same columns as the `confSummary` file. By default it outputs the header and then one message per fibermap row; `--json` outputs everything as a single minimised JSON string, and `--save` writes that JSON to `<MJD>/configuration-<ID>.json` in the directory set in the new `fps.configuration_json_path` option (`/data/logs/jaeger/configurations` by default) and outputs the path. Use `--debug` to output the messages with debug level.
 
+### ✨ Improved
+
+- The `power on` and `power off` actor commands now output `n_positioners` and the `positioner_status` of all the positioners, uncommanded, after the FPS is reinitialised. After a power off `n_positioners` is zero, unless there are offline positioners.
+
 ### 🔧 Fixed
 
 - Allow the `disable` and `enable` actor commands to be used with positioners that are in the wok calibrations but not connected, for example when the array is powered off. The positioners are disabled when the FPS is next initialised.

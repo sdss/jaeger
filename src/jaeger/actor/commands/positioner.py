@@ -13,7 +13,7 @@ import json
 import pathlib
 from time import time
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import anyio
 import click
@@ -63,6 +63,57 @@ def check_positioners(positioner_ids, command, fps, initialised=False):
         return False
 
     return True
+
+
+def get_positioner_status(fps: FPS, positioner_id: int) -> list[Any]:
+    """Returns the values of the ``positioner_status`` keyword for a positioner."""
+
+    p = fps[positioner_id]
+
+    alpha_pos = -999 if p.alpha is None else numpy.round(p.alpha, 4)
+    beta_pos = -999 if p.beta is None else numpy.round(p.beta, 4)
+
+    n_trajs_pid = "?"
+
+    if positioner_id in fps.positioner_to_bus and isinstance(fps.can, JaegerCAN):
+        interface, bus = fps.positioner_to_bus[positioner_id]
+        interface = fps.can.interfaces.index(interface) + 1
+    else:
+        interface = -1
+        bus = -1
+
+    return [
+        p.positioner_id,
+        alpha_pos,
+        beta_pos,
+        f"0x{int(p.status):x}",
+        p.initialised,
+        p.disabled,
+        p.offline,
+        p.is_bootloader() or False,
+        p.firmware or "?",
+        interface,
+        bus,
+        n_trajs_pid,
+    ]
+
+
+def broadcast_positioner_status(actor: JaegerActor, fps: FPS):
+    """Outputs the last known status of all the positioners to all the users.
+
+    The messages are not associated with any command. ``n_positioners`` is output
+    first, and is zero if there are no positioners (e.g., after a power off).
+
+    """
+
+    actor.write("i", n_positioners=len(fps.positioners), broadcast=True)
+
+    for pid in sorted(fps.positioners):
+        actor.write(
+            "i",
+            positioner_status=get_positioner_status(fps, pid),
+            broadcast=True,
+        )
 
 
 @jaeger_parser.command()
@@ -295,37 +346,7 @@ async def status(
 
     if quiet is False:
         for pid in sorted(positioner_ids):
-            p = fps[pid]
-
-            alpha_pos = -999 if p.alpha is None else numpy.round(p.alpha, 4)
-            beta_pos = -999 if p.beta is None else numpy.round(p.beta, 4)
-
-            n_trajs_pid = "?"
-
-            if pid in fps.positioner_to_bus and isinstance(fps.can, JaegerCAN):
-                interface, bus = fps.positioner_to_bus[pid]
-                interface = fps.can.interfaces.index(interface) + 1
-            else:
-                interface = -1
-                bus = -1
-
-            command.write(
-                "i",
-                positioner_status=[
-                    p.positioner_id,
-                    alpha_pos,
-                    beta_pos,
-                    f"0x{int(p.status):x}",
-                    p.initialised,
-                    p.disabled,
-                    p.offline,
-                    p.is_bootloader() or False,
-                    p.firmware or "?",
-                    interface,
-                    bus,
-                    n_trajs_pid,
-                ],
-            )
+            command.info(positioner_status=get_positioner_status(fps, pid))
 
     await clu.Command("ieb status", parent=command).parse()
 

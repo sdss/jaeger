@@ -22,6 +22,7 @@ from jaeger.ieb import IEB, _get_category_data
 from jaeger.testing import VirtualFPS
 
 from . import jaeger_parser
+from .positioner import broadcast_positioner_status
 
 
 if TYPE_CHECKING:
@@ -285,6 +286,7 @@ async def on(
     await asyncio.sleep(15)
 
     await fps.initialise()
+    broadcast_positioner_status(command.actor, fps)
 
     return command.finish(text="Power on sequence complete.")
 
@@ -344,5 +346,6 @@ async def off(
     await asyncio.sleep(15)
 
     await fps.initialise()
+    broadcast_positioner_status(command.actor, fps)
 
     return command.finish(text="Power off sequence complete.")
