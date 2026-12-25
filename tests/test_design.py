@@ -341,6 +341,32 @@ async def test_design_too_replacement(
     assert yn["FIBERMAP"]["too"].sum() == 2
 
 
+async def test_design_too_proper_motions(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+):
+    check_database()
+
+    # The targets in the test file do not have proper motions.
+    too_path = tmp_path / "too.parquet"
+    too_data = pathlib.Path(__file__).parent / "data/too_60431.parquet"
+    polars.read_parquet(too_data).with_columns(
+        pmra=polars.lit(100.0, dtype=polars.Float32),
+        pmdec=polars.lit(-50.0, dtype=polars.Float32),
+        epoch=polars.lit(2016.0, dtype=polars.Float32),
+    ).write_parquet(too_path)
+
+    too_config = jaeger.config["configuration"]["targets_of_opportunity"]
+    monkeypatch.setitem(too_config, "path", str(too_path))
+    monkeypatch.setitem(too_config, "replace", True)
+
+    design = Design(50323, use_targets_of_opportunity=True)
+
+    too_targets = design.target_data.filter(polars.col.is_too)
+    assert too_targets["pmra"].to_list() == [100.0, 100.0]
+    assert too_targets["pmdec"].to_list() == [-50.0, -50.0]
+
+
 async def test_configuration_get_paths(mock_fps: MockFPS):
     check_database()
 
