@@ -73,6 +73,9 @@ __all__ = ["FPS", "BaseFPS"]
 MIN_BETA = 160
 LOCK_FILE = "/var/tmp/sdss/jaeger.lock"
 
+#: How long to wait, in seconds, after telling the positioners to stop.
+STOP_DELAY = 0.5
+
 _FPS_INSTANCES: dict[type[BaseFPS], BaseFPS] = {}
 
 
@@ -498,6 +501,8 @@ class FPS(BaseFPS):
         if get_fw_command.status.failed:
             raise JaegerError("Failed retrieving firmware version.")
 
+        firmware_versions = get_fw_command.get_firmware()
+
         # Loops over each reply and set the positioner status to OK. If the
         # positioner was not in the list, adds it.
         for reply in get_fw_command.replies:
@@ -512,7 +517,7 @@ class FPS(BaseFPS):
 
             positioner = self.positioners[reply.positioner_id]
             positioner.fps = self
-            positioner.firmware = get_fw_command.get_firmware()[reply.positioner_id]
+            positioner.firmware = firmware_versions[reply.positioner_id]
 
             if (
                 positioner.positioner_id in config["fps"]["disabled_positioners"]
@@ -1226,13 +1231,11 @@ class FPS(BaseFPS):
             log.warning("GET_FIRMWARE_VERSION timed out. Retrying.")
             return await self.update_firmware_version(timeout=timeout, is_retry=True)
 
-        for reply in get_fw_command.replies:
-            pid = reply.positioner_id
+        for pid, firmware in get_fw_command.get_firmware().items():
             if pid not in self.positioners:
                 continue
 
-            positioner = self.positioners[pid]
-            positioner.firmware = get_fw_command.get_firmware()[pid]
+            self.positioners[pid].firmware = firmware
 
         return True
 
@@ -1250,7 +1253,7 @@ class FPS(BaseFPS):
         lattice: Any = numpy.array([alphaL, betaL])
         return numpy.allclose(positions_array[:, 1:] - lattice, 0, atol=1)
 
-    async def stop_trajectory(self, clear_flags=False):
+    async def stop_trajectory(self, clear_flags=False, wait_for_replies=False):
         """Stops all the positioners without clearing collided flags.
 
         Parameters
@@ -1258,21 +1261,34 @@ class FPS(BaseFPS):
         clear_flags
             If `True`, sends ``STOP_TRAJECTORY`` which clears collided
             flags. Otherwise sends ``SEND_TRAJECTORY_ABORT``.
+        wait_for_replies
+            By default waits a fixed time after sending the command. If `True`,
+            returns as soon as all the positioners have replied, or after that same
+            time if some do not reply. Use it only when the positioners are not
+            moving: a reply does not mean that a positioner has come to a halt.
 
         """
 
+        # With timeout=0 the command is done as soon as it is sent.
+        timeout = STOP_DELAY if wait_for_replies else 0
+
         if clear_flags is False:
-            await self.send_command(
+            stop_command = self.send_command(
                 "SEND_TRAJECTORY_ABORT",
                 positioner_ids=None,
-                timeout=0,
+                timeout=timeout,
                 now=True,
             )
         else:
-            await self.send_command(
+            n_positioners = None
+            if wait_for_replies:
+                n_positioners = len([pos for pos in self.values() if not pos.offline])
+
+            stop_command = self.send_command(
                 "STOP_TRAJECTORY",
                 positioner_ids=0,
-                timeout=0,
+                timeout=timeout,
+                n_positioners=n_positioners,
                 now=True,
             )
 
@@ -1284,10 +1300,14 @@ class FPS(BaseFPS):
 
         self.can.refresh_running_commands()
 
+        if wait_for_replies:
+            await stop_command
+            return
+
         # Wait 0.5 seconds since we are using timeout=0 and we aren't actually giving
         # time for the robots to reply. Not waiting can cause issues if you emit
         # another command immediately after the stop.
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(STOP_DELAY)
 
     async def goto(
         self,
