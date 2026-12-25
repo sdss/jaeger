@@ -56,6 +56,15 @@ MOTOR_STEPS = config["positioner"]["motor_steps"]
 TIME_STEP = config["positioner"]["time_step"]
 
 
+#: Interval, in seconds, between status checks while a trajectory is running, and after
+#: the time at which it should have finished.
+POLL_INTERVAL = 1.0
+END_POLL_INTERVAL = 0.25
+
+#: How long after the expected end of the trajectory to check if it has finished.
+END_POLL_MARGIN = 0.1
+
+
 TrajectoryDataType = dict[int, dict[str, list[tuple[float, float]]]]
 
 
@@ -216,6 +225,27 @@ async def send_trajectory(
         command.info(msg)
 
     return traj
+
+
+def get_poll_delay(elapsed: float, move_time: float) -> float:
+    """Returns how long to wait until the next status check during a trajectory.
+
+    Parameters
+    ----------
+    elapsed
+        The time since the trajectory started, in seconds.
+    move_time
+        The expected duration of the trajectory, in seconds.
+
+    """
+
+    remaining = move_time + END_POLL_MARGIN - elapsed
+
+    if remaining <= 0:
+        return END_POLL_INTERVAL
+
+    # Check at least once per interval, and then right after the expected end.
+    return min(POLL_INTERVAL, remaining)
 
 
 def dump_trajectory(
@@ -655,9 +685,13 @@ class Trajectory:
 
         self.start_time = time.time()
 
+        # Do not make the first check earlier, even if the trajectory is shorter, to be
+        # sure that the positioners have had time to report that they are moving.
+        poll_delay = POLL_INTERVAL
+
         try:
             while True:
-                await asyncio.sleep(1)
+                await asyncio.sleep(poll_delay)
 
                 if self.fps.locked:
                     raise TrajectoryError(
@@ -677,6 +711,8 @@ class Trajectory:
                         "Some positioners did not complete the move.",
                         self,
                     )
+
+                poll_delay = get_poll_delay(elapsed, self.move_time)
 
             # TODO: There seems to be bug in the firmware. Sometimes when a positioner
             # fails to start its trajectory, at the end of the trajectory time it

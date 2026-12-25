@@ -15,6 +15,7 @@
 - Reduce the overhead of processing the replies to CAN commands with many messages, including sending trajectories and updating the status of the positioners.
 - Plan trajectories and create snapshots in a pool of processes that are reused, instead of starting a new process each time. The processes use the current configuration, including files loaded with `--config`, and are started with the `spawn` method on all platforms.
 - Reduce the time needed to send a trajectory by up to one second. If the positioners are idle, the two stop commands sent before the trajectory now wait for the replies, for up to 0.5 seconds, instead of always waiting 0.5 seconds each. Other stop commands, including those sent when a collision is detected, are not modified.
+- Detect the end of a trajectory about 0.4 seconds earlier on average. The status of the positioners is now also checked just after the expected end of the move, and then every 0.25 seconds, instead of only once per second.
 - Do not block the event loop while the executors shut down.
 
 ### 🔧 Fixed

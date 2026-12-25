@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -25,6 +26,7 @@ from jaeger.commands.trajectory import (
     Trajectory,
     TrajectoryDataEnd,
     dump_trajectory,
+    get_poll_delay,
     send_trajectory,
 )
 from jaeger.exceptions import JaegerError, JaegerUserWarning, TrajectoryError
@@ -552,6 +554,73 @@ async def test_start(vfps, vpositioners):
 
     # Pollers are restarted.
     assert vfps.pollers.running
+
+
+@pytest.mark.parametrize(
+    "elapsed, move_time, delay",
+    [
+        (1.0, 30.0, 1.0),  # Regular checks during the move.
+        (29.5, 30.0, 0.6),  # Right after the expected end.
+        (30.1, 30.0, 0.25),  # The move takes longer than expected.
+        (32.0, 30.0, 0.25),
+    ],
+)
+def test_get_poll_delay(elapsed, move_time, delay):
+    assert get_poll_delay(elapsed, move_time) == pytest.approx(delay)
+
+
+async def test_start_poll_delays(vfps, vpositioners, monkeypatch):
+    vpositioner = vpositioners[1]
+    destination = (2.0, 3.0)
+
+    # The positioner stops when the test tells it to.
+    def start_trajectory():
+        vpositioner.status &= ~PositionerStatus.DISPLACEMENT_COMPLETED
+
+    monkeypatch.setattr(vpositioner, "start_trajectory", start_trajectory)
+
+    traj = Trajectory(vfps, {1: TRAJ_1})
+    await traj.send(allow_retry=False)
+    traj.move_time = 2.5
+
+    # Use a fake clock that advances only when the trajectory sleeps.
+    clock = {"now": 1000.0}
+    delays: list[float] = []
+
+    async def sleep(delay):
+        delays.append(delay)
+        clock["now"] += delay
+        if clock["now"] >= 1002.8:
+            vpositioner.position = destination
+            vpositioner._set_displacement_completed()
+
+    monkeypatch.setattr(
+        trajectory_module,
+        "asyncio",
+        SimpleNamespace(sleep=sleep, create_task=asyncio.create_task),
+    )
+    monkeypatch.setattr(
+        trajectory_module,
+        "time",
+        SimpleNamespace(time=lambda: clock["now"]),
+    )
+
+    assert await traj.start(use_sync_line=False)
+
+    # Checks at 1, 2, 2.6 (just after the expected end), and 2.85 seconds.
+    assert delays == pytest.approx([1.0, 1.0, 0.6, 0.25])
+
+
+async def test_start_first_poll(vfps, vpositioners, mocker):
+    traj = Trajectory(vfps, {1: TRAJ_1})
+    await traj.send(allow_retry=False)
+    assert traj.move_time is not None and traj.move_time < 1
+
+    sleep = mocker.spy(trajectory_module.asyncio, "sleep")
+    await traj.start(use_sync_line=False)
+
+    # The first check is not earlier for short trajectories.
+    assert sleep.call_args_list[0].args == (1.0,)
 
 
 async def test_start_not_sent(vfps):
