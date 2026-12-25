@@ -11,7 +11,7 @@
 
 - The `power on` and `power off` actor commands now output `n_positioners` and the `positioner_status` of all the positioners, uncommanded, after the FPS is reinitialised. After a power off `n_positioners` is zero, unless there are offline positioners.
 - `configuration load` does not wait for the configuration snapshot, which takes a few seconds, before executing the trajectory or finishing. The `configuration_snapshot` keyword is now output by the actor when the snapshot is ready, possibly after the command finishes, and not as a reply to the command. Failing to save the snapshot outputs a warning and does not fail the command.
-- Reduce the time needed to load a design by about one second by calculating the magnitude loss tables used for the target offsets only once.
+- Reduce the time needed to load a design by about one second by calculating the magnitude loss tables used for the target offsets only once, and speed up the creation of the fibre table.
 - Reduce the overhead of processing the replies to CAN commands with many messages, including sending trajectories and updating the status of the positioners.
 - Do not block the event loop while the executor used to plan trajectories and create snapshots shuts down.
 

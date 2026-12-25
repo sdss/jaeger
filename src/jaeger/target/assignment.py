@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
 from functools import cache
 
@@ -137,6 +138,13 @@ class BaseAssignment:
         fibre_tdata: list[dict[str, Any]] = []
         tdata = self.target_data
 
+        # Map each hole and fibre type to the target data. It is much faster to look
+        # up the targets here than to filter the data frame for each fibre.
+        targets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        if tdata is not None:
+            for target in tdata.iter_rows(named=True):
+                targets[(target["hole_id"], target["fibre_type"])].append(target)
+
         for wrow in self.wok_data.iter_rows(named=True):
             hole_id = wrow["holeID"]
             positioner_id = wrow["positionerID"]
@@ -171,36 +179,32 @@ class BaseAssignment:
                     "too": False,
                 }
 
-                if tdata is not None:
-                    # Get the target data row for this hole and fibre.
-                    tdata_row = tdata.filter(
-                        polars.col.hole_id == hole_id,
-                        polars.col.fibre_type == fibre_type,
+                # Get the target data for this hole and fibre.
+                fibre_targets = targets.get((hole_id, fibre_type), [])
+
+                if len(fibre_targets) == 1:
+                    target = fibre_targets[0]
+
+                    # Keep robots with invalid offsets folded.
+                    offset_valid = target.get("offset_valid", True)
+
+                    hole_data.update(
+                        {
+                            "catalogid": target["catalogid"],
+                            "ra_icrs": target["ra"],
+                            "dec_icrs": target["dec"],
+                            "pmra": target["pmra"],
+                            "pmdec": target["pmdec"],
+                            "parallax": target["parallax"],
+                            "coord_epoch": target["epoch"],
+                            "delta_ra": target["delta_ra"],
+                            "delta_dec": target["delta_dec"],
+                            "assigned": True,
+                            "offset_valid": offset_valid,
+                            "valid": offset_valid,
+                            "too": target["is_too"],
+                        }
                     )
-
-                    if len(tdata_row) == 1:
-                        tdata_row_dict = tdata_row.rows(named=True)[0]
-
-                        # Keep robots with invalid offsets folded.
-                        offset_valid = tdata_row_dict.get("offset_valid", True)
-
-                        hole_data.update(
-                            {
-                                "catalogid": tdata_row_dict["catalogid"],
-                                "ra_icrs": tdata_row_dict["ra"],
-                                "dec_icrs": tdata_row_dict["dec"],
-                                "pmra": tdata_row_dict["pmra"],
-                                "pmdec": tdata_row_dict["pmdec"],
-                                "parallax": tdata_row_dict["parallax"],
-                                "coord_epoch": tdata_row_dict["epoch"],
-                                "delta_ra": tdata_row_dict["delta_ra"],
-                                "delta_dec": tdata_row_dict["delta_dec"],
-                                "assigned": True,
-                                "offset_valid": offset_valid,
-                                "valid": offset_valid,
-                                "too": tdata_row_dict["is_too"],
-                            }
-                        )
 
                 fibre_tdata.append(hole_data)
 
@@ -416,17 +420,20 @@ class Assignment(BaseAssignment):
 
         # For these the positioner alpha/beta coordinates are the same as for the
         # positioner with the same positioner_id in assigned. We create lists
-        # of the same height as unassigned and then add them.
+        # of the same height as unassigned and then add them. If a positioner has
+        # several assigned fibres, use the first one.
+        assigned_positions: dict[int, tuple[float, float]] = {}
+        for pid, alpha, beta in assigned[
+            ["positioner_id", "alpha", "beta"]
+        ].iter_rows():
+            assigned_positions.setdefault(pid, (alpha, beta))
+
         alpha_unassigned: list[float] = []
         beta_unassigned: list[float] = []
-        for row in unassigned.iter_rows(named=True):
-            pid_data = assigned.filter(polars.col.positioner_id == row["positioner_id"])
-            if pid_data.height == 0:
-                alpha_unassigned.append(numpy.nan)
-                beta_unassigned.append(numpy.nan)
-            else:
-                alpha_unassigned.append(pid_data["alpha"][0])
-                beta_unassigned.append(pid_data["beta"][0])
+        for pid in unassigned["positioner_id"]:
+            alpha, beta = assigned_positions.get(pid, (numpy.nan, numpy.nan))
+            alpha_unassigned.append(alpha)
+            beta_unassigned.append(beta)
 
         unassigned = unassigned.with_columns(
             alpha=polars.Series(alpha_unassigned),
