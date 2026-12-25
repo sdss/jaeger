@@ -12,13 +12,18 @@ import asyncio
 import copy
 import enum
 import logging
+import os
+import signal
 import warnings
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from jaeger import config
+from jaeger.utils import helpers
 from jaeger.utils.helpers import (
     AsyncioExecutor,
     AsyncQueue,
@@ -410,15 +415,112 @@ async def test_run_in_executor_catch_warnings():
     assert result == 3
 
 
-@pytest.mark.parametrize("executor", ["thread", "process"])
-async def test_run_in_executor_does_not_wait_shutdown(executor, mocker):
-    """Waiting for the workers to exit would block the event loop."""
+def _get_speed():
+    """Returns a configuration value. Runs in a different process."""
 
-    pool_class = {"thread": ThreadPoolExecutor, "process": ProcessPoolExecutor}
-    shutdown = mocker.spy(pool_class[executor], "shutdown")
+    return os.getpid(), config["kaiju"]["speed"]
+
+
+async def test_run_in_executor_process_reused(monkeypatch: pytest.MonkeyPatch):
+    """The process is reused but always uses the current configuration."""
+
+    speed = config["kaiju"]["speed"]
+    pid, worker_speed = await run_in_executor(_get_speed, executor="process")
+
+    assert pid != os.getpid()
+    assert worker_speed == speed
+
+    monkeypatch.setitem(config["kaiju"], "speed", speed + 1)
+    result = await run_in_executor(_get_speed, executor="process")
+
+    assert result == (pid, speed + 1)
+
+
+async def test_run_in_executor_process_exception():
+    """An error in the function does not affect the pool."""
+
+    pool = helpers.get_process_pool()
 
     with pytest.raises(TypeError):
-        await run_in_executor(abs, "a", executor=executor)
+        await run_in_executor(abs, "a", executor="process")
+
+    assert helpers.get_process_pool() is pool
+    assert await run_in_executor(abs, -1, executor="process") == 1
+
+
+async def test_run_in_executor_process_killed():
+    """If a process dies the function runs again in a new pool."""
+
+    pid = await run_in_executor(os.getpid, executor="process")
+    assert pid is not None
+    pool = helpers.get_process_pool()
+
+    os.kill(pid, signal.SIGKILL)
+
+    new_pid = await run_in_executor(os.getpid, executor="process")
+    assert new_pid != pid
+    assert helpers.get_process_pool() is not pool
+
+
+async def test_run_in_executor_process_dies_twice(monkeypatch: pytest.MonkeyPatch):
+    """A function that always kills the process is retried only once."""
+
+    pools = []
+
+    class FakePool:
+        def __init__(self, *args, **kwargs):
+            pools.append(self)
+            self.shutdown = MagicMock()
+
+        def submit(self, *args):
+            raise BrokenProcessPool("The process died.")
+
+    monkeypatch.setattr(helpers, "_PROCESS_POOL", None)
+    monkeypatch.setattr(helpers, "ProcessPoolExecutor", FakePool)
+
+    with pytest.raises(BrokenProcessPool):
+        await run_in_executor(abs, -1, executor="process")
+
+    assert len(pools) == 2
+    for pool in pools:
+        pool.shutdown.assert_called_once_with(wait=False)
+
+    assert helpers._PROCESS_POOL is None
+
+
+def test_shutdown_process_pool(monkeypatch: pytest.MonkeyPatch):
+    pool = MagicMock()
+    monkeypatch.setattr(helpers, "_PROCESS_POOL", pool)
+
+    # Another function already replaced the pool.
+    helpers.shutdown_process_pool(MagicMock())
+    pool.shutdown.assert_not_called()
+    assert helpers.get_process_pool() is pool
+
+    helpers.shutdown_process_pool()
+    pool.shutdown.assert_called_once_with(wait=False)
+
+    # Nothing to do.
+    helpers.shutdown_process_pool()
+    pool.shutdown.assert_called_once()
+
+
+def test_run_in_worker_config(monkeypatch: pytest.MonkeyPatch):
+    worker_config = {"kaiju": {"speed": 1}}
+    monkeypatch.setattr(helpers, "config", worker_config)
+
+    new_config = {"kaiju": {"speed": 2}, "fps": {}}
+    assert helpers._run_in_worker(new_config, lambda: 5) == 5
+    assert worker_config == new_config
+
+
+async def test_run_in_executor_does_not_wait_shutdown(mocker):
+    """Waiting for the thread to exit would block the event loop."""
+
+    shutdown = mocker.spy(ThreadPoolExecutor, "shutdown")
+
+    with pytest.raises(TypeError):
+        await run_in_executor(abs, "a")
 
     assert shutdown.call_args.kwargs == {"wait": False}
 

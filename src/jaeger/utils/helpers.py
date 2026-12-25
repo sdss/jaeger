@@ -13,16 +13,21 @@ import concurrent.futures
 import enum
 import inspect
 import logging
+import multiprocessing
+import multiprocessing.connection
+import os
+import signal
 import warnings
 from collections.abc import Callable
-from concurrent.futures import Executor
+from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
 from functools import partial
 from threading import Thread
 
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
-from jaeger import log
+from jaeger import config, log
 
 
 if TYPE_CHECKING:
@@ -469,6 +474,120 @@ class AsyncioExecutor(Executor):
             self._thread.join()
 
 
+#: Maximum number of processes in the pool used by `.run_in_executor`. The processes
+#: are created when needed. Two are enough to plan a trajectory while a snapshot is
+#: being created. Be careful when increasing this value: after generating paths for
+#: the full array kaiju keeps ~2 GB of memory allocated in each process.
+MAX_PROCESS_WORKERS = 2
+
+_PROCESS_POOL: ProcessPoolExecutor | None = None
+
+
+def _exit_with_parent():  # pragma: no cover (runs in the worker process)
+    """Waits until the parent process exits and terminates this process."""
+
+    parent = multiprocessing.parent_process()
+    if parent is not None:
+        multiprocessing.connection.wait([parent.sentinel])
+        os._exit(1)
+
+
+def _initialise_worker():  # pragma: no cover (runs in the worker process)
+    """Initialises a process in the pool."""
+
+    # Exit silently with Ctrl+C.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    # The pool is stopped when jaeger exits, but not if it is killed.
+    Thread(target=_exit_with_parent, daemon=True).start()
+
+
+def _run_in_worker(worker_config: dict[str, Any], fn: Callable):
+    """Runs a function in a worker process with the configuration of the parent."""
+
+    # The worker loads the default configuration when jaeger is imported. Replace it
+    # with the current one, which may have been loaded from a different file or
+    # modified since the worker was created.
+    if config != worker_config:
+        config.clear()
+        config.update(worker_config)
+
+    return fn()
+
+
+def get_process_pool() -> ProcessPoolExecutor:
+    """Returns the process pool used by `.run_in_executor`, creating it if needed.
+
+    The processes are reused because starting one requires importing ``jaeger``, which
+    takes longer than some of the functions that run in them. They are spawned, and
+    not forked, so that they do not keep open copies of the sockets of the main
+    process (CAN network, database, actor) after those have been closed.
+
+    On macOS, kaiju paths generated with the same seed can differ if the process has
+    already generated others, because the seed does not reset the random number generator
+    that ``std::random_shuffle`` uses there. The paths are equally valid. This does not
+    happen on Linux.
+
+    """
+
+    global _PROCESS_POOL
+
+    if _PROCESS_POOL is None:
+        _PROCESS_POOL = ProcessPoolExecutor(
+            max_workers=MAX_PROCESS_WORKERS,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_initialise_worker,
+        )
+
+    return _PROCESS_POOL
+
+
+def shutdown_process_pool(pool: ProcessPoolExecutor | None = None):
+    """Shuts down the process pool without waiting for the processes to exit.
+
+    A new pool will be created the next time that it is needed. If ``pool`` is passed,
+    does nothing unless that is still the current pool.
+
+    """
+
+    global _PROCESS_POOL
+
+    if _PROCESS_POOL is None or (pool is not None and pool is not _PROCESS_POOL):
+        return
+
+    _PROCESS_POOL.shutdown(wait=False)
+    _PROCESS_POOL = None
+
+
+async def _run_in_thread(fn: Callable):
+    """Runs a function in a new thread."""
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return await asyncio.get_running_loop().run_in_executor(pool, fn)
+    finally:
+        # Do not block the event loop waiting for the thread to exit.
+        pool.shutdown(wait=False)
+
+
+async def _run_in_process(fn: Callable, is_retry: bool = False):
+    """Runs a function in the process pool. Retries once if a process has died."""
+
+    loop = asyncio.get_running_loop()
+    pool = get_process_pool()
+
+    try:
+        return await loop.run_in_executor(pool, _run_in_worker, dict(config), fn)
+    except BrokenProcessPool:
+        # The pool cannot be used anymore.
+        shutdown_process_pool(pool)
+        if is_retry:
+            raise
+
+    log.warning("A process in the pool died unexpectedly. Retrying.")
+    return await _run_in_process(fn, is_retry=True)
+
+
 async def run_in_executor(fn, *args, catch_warnings=False, executor="thread", **kwargs):
     """Runs a function in an executor.
 
@@ -481,32 +600,31 @@ async def run_in_executor(fn, *args, catch_warnings=False, executor="thread", **
     In general, note that the function must not try to do anything with
     the actor since they run on different loops.
 
+    With ``executor="process"`` the function runs in a pool of processes that are
+    reused. The function and its arguments must be picklable, and the function cannot
+    depend on the state of the main process, except for the configuration. If the
+    process dies the function is run again once, so it must be safe to repeat.
+
     """
 
     fn = partial(fn, *args, **kwargs)
 
     if executor == "thread":
-        executor = concurrent.futures.ThreadPoolExecutor
+        run = _run_in_thread
     elif executor == "process":
-        executor = concurrent.futures.ProcessPoolExecutor
+        run = _run_in_process
     else:
         raise ValueError("Invalid executor name.")
 
     if catch_warnings:
-        with warnings.catch_warnings(record=True) as records, executor() as pool:
-            result = await asyncio.get_event_loop().run_in_executor(pool, fn)
+        with warnings.catch_warnings(record=True) as records:
+            result = await run(fn)
 
         for ww in records:
             warnings.warn(ww.message, ww.category)
 
     else:
-        pool = executor()
-        try:
-            result = await asyncio.get_running_loop().run_in_executor(pool, fn)
-        finally:
-            # Do not wait for the worker to exit. That blocks the event loop, for
-            # ~0.3 seconds in the case of a process.
-            pool.shutdown(wait=False)
+        result = await run(fn)
 
     return result
 

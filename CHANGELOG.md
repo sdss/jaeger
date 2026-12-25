@@ -13,7 +13,8 @@
 - `configuration load` does not wait for the configuration snapshot, which takes a few seconds, before executing the trajectory or finishing. The `configuration_snapshot` keyword is now output by the actor when the snapshot is ready, possibly after the command finishes, and not as a reply to the command. Failing to save the snapshot outputs a warning and does not fail the command.
 - Reduce the time needed to load a design by about one second by calculating the magnitude loss tables used for the target offsets only once, and speed up the creation of the fibre table.
 - Reduce the overhead of processing the replies to CAN commands with many messages, including sending trajectories and updating the status of the positioners.
-- Do not block the event loop while the executor used to plan trajectories and create snapshots shuts down.
+- Plan trajectories and create snapshots in a pool of processes that are reused, instead of starting a new process each time. The processes use the current configuration, including files loaded with `--config`, and are started with the `spawn` method on all platforms.
+- Do not block the event loop while the executors shut down.
 
 ### 🔧 Fixed
 
