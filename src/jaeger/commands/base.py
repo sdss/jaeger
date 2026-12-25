@@ -619,7 +619,7 @@ class Command(StatusMixIn[CommandStatus], Future_co):
                 except KeyError:
                     # Before failing, put back the UIDs of the other messages
                     for message in messages:
-                        UID_POOL[cid][pid].add(message.uid)
+                        UID_POOL[cid][message.positioner_id].add(message.uid)
                     raise EmptyPool("no UIDs left in the pool.")
 
                 messages.append(SuperMessage(self, positioner_id=pid, uid=uid, data=d))

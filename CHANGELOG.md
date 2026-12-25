@@ -15,6 +15,7 @@
 
 - Allow the `disable` and `enable` actor commands to be used with positioners that are in the wok calibrations but not connected, for example when the array is powered off. The positioners are disabled when the FPS is next initialised.
 - Fix the proper motions of the targets of opportunity, which had `pmra` and `pmdec` swapped when they were added to a design.
+- When a CAN command fails because a positioner has no UIDs left, return the UIDs already taken to the positioners they belong to.
 
 ## 2.0.1 - December 23, 2026
 

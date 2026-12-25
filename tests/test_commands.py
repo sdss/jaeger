@@ -389,6 +389,29 @@ async def test_command_empty_pool():
         pool.update(saved)
 
 
+async def test_command_empty_pool_multiple_positioners():
+    # Use positioner IDs that are not used anywhere else.
+    pids = [2001, 2002]
+    command = GetStatus(pids)
+
+    pools = UID_POOL[CommandID.GET_STATUS]
+
+    try:
+        pools[2001] = {5}
+        pools[2002] = set()
+
+        with pytest.raises(EmptyPool):
+            command.get_messages()
+
+        # The UID is returned to the positioner from which it was taken.
+        assert pools[2001] == {5}
+        assert pools[2002] == set()
+
+    finally:
+        for pid in pids:
+            pools.pop(pid)
+
+
 async def test_command_uids_returned():
     command = start(GetStatus([1, 2], timeout=1))
     uids = command.message_uids
