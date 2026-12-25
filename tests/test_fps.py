@@ -820,6 +820,19 @@ async def test_update_firmware_version(fps, vpositioners):
     assert fps[3].firmware == "10.11.99"
 
 
+async def test_update_firmware_version_decodes_once(fps, vpositioners, mocker):
+    get_firmware = mocker.spy(GetFirmwareVersion, "get_firmware")
+
+    for positioner in fps.values():
+        positioner.firmware = None
+
+    assert await fps.update_firmware_version()
+
+    assert get_firmware.call_count == 1
+    assert len(fps) > 1
+    assert all(positioner.firmware == "10.11.12" for positioner in fps.values())
+
+
 async def test_update_firmware_version_fails(fps, vpositioners, monkeypatch, mocker):
     override_reply(
         monkeypatch,

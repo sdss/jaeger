@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import logging
 import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -500,6 +501,85 @@ async def test_process_reply_not_matched(jcan, mocker):
     process_reply.assert_not_called()
 
     command.cancel()
+
+
+async def test_process_reply_command_done(jcan, mocker):
+    """Late replies to a completed command are ignored."""
+
+    command = GetStatus(1, timeout=1)
+    jcan.send_messages(command)
+
+    process_reply = mocker.patch.object(command, "process_reply")
+    uid = command.message_uids[0]
+    command.cancel()
+
+    # The command is not removed until a new command is sent.
+    assert command in jcan.running_commands.values()
+
+    await jcan._process_reply_queue(make_message(1, CommandID.GET_STATUS, uid=uid))
+    await asyncio.sleep(0)
+    process_reply.assert_not_called()
+
+    # With a broadcast running, the reply is for the broadcast.
+    broadcast = GetStatus(0, timeout=1, n_positioners=1)
+    jcan.send_messages(broadcast)
+    assert set(jcan.running_commands.values()) == {broadcast}
+
+    process_reply = mocker.patch.object(broadcast, "process_reply")
+    await jcan._process_reply_queue(make_message(1, CommandID.GET_STATUS))
+    await asyncio.sleep(0)
+    process_reply.assert_called_once()
+
+    broadcast.cancel()
+
+
+async def test_process_reply_refresh_once_per_command(jcan, mocker):
+    refresh = mocker.spy(jcan, "refresh_running_commands")
+
+    command = GetStatus([1, 2, 3], timeout=1)
+    jcan.send_messages(command)
+
+    for message in command.messages:
+        await jcan._process_reply_queue(
+            make_message(message.positioner_id, CommandID.GET_STATUS, uid=message.uid)
+        )
+
+    await command
+
+    assert command.status == CommandStatus.DONE
+    refresh.assert_called_once()
+
+
+async def test_debug_messages(jcan, monkeypatch):
+    """The CAN messages are only logged if there is a handler that outputs them."""
+
+    records: list[logging.LogRecord] = []
+
+    class ListHandler(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    async def send():
+        records.clear()
+        command = GetStatus(1, timeout=1)
+        jcan.send_messages(command)
+        await jcan._process_reply_queue(
+            make_message(1, CommandID.GET_STATUS, uid=command.message_uids[0])
+        )
+        await command
+        return "\n".join(record.getMessage() for record in records)
+
+    handler = ListHandler(level=logging.DEBUG)
+    monkeypatch.setattr(can_module.can_log, "handlers", [handler])
+
+    output = await send()
+    assert "sending message with arbitration_id=" in output
+    assert "queuing reply UID=" in output
+    assert "positioner 1 replied with" in output
+    assert "finished command with status 'DONE'" in output
+
+    handler.setLevel(logging.ERROR)
+    assert await send() == ""
 
 
 async def test_process_reply_command_id_zero(jcan, mocker):

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import binascii
 import collections
+import logging
 import pprint
 import re
 from dataclasses import dataclass, field
@@ -30,7 +31,7 @@ from jaeger.commands import Command, CommandID, EmptyPool
 from jaeger.exceptions import JaegerCANError
 from jaeger.interfaces import BusABC, CANNetBus, Message, Notifier, VirtualBus
 from jaeger.maskbits import CommandStatus
-from jaeger.utils import Poller, parse_identifier
+from jaeger.utils import Poller, is_logged, parse_identifier
 
 
 try:
@@ -282,6 +283,15 @@ class JaegerCAN[Bus_co: "BusABC"]:
         rc = self.running_commands
         self.running_commands = {key: cmd for key, cmd in rc.items() if not cmd.done()}
 
+    def _get_running_command(self, key: int) -> Command | None:
+        """Returns the command for a key, or `None` if not found or completed."""
+
+        command = self.running_commands.get(key, None)
+        if command is None or command.done():
+            return None
+
+        return command
+
     async def _process_command_queue(self):
         """Processes messages in the command queue."""
 
@@ -350,17 +360,15 @@ class JaegerCAN[Bus_co: "BusABC"]:
 
         command_id_flag = CommandID(command_id)
 
-        self.refresh_running_commands()
-
         cmd_key = (positioner_id << 25) + (command_id << 15) + reply_uid
+        running_cmd = self._get_running_command(cmd_key)
 
-        if cmd_key in self.running_commands:
-            running_cmd = self.running_commands[cmd_key]
-        elif (command_id << 15) + reply_uid in self.running_commands:
+        if running_cmd is None:
             # Checks if the reply corresponds to a broadcast.
             cmd_key = (command_id << 15) + reply_uid
-            running_cmd = self.running_commands[cmd_key]
-        else:
+            running_cmd = self._get_running_command(cmd_key)
+
+        if running_cmd is None:
             can_log.debug(
                 f"[{command_id_flag.name}, {positioner_id}]: "
                 f"cannot find a matching running command."
@@ -374,12 +382,13 @@ class JaegerCAN[Bus_co: "BusABC"]:
             )
             return
 
-        can_log.debug(
-            f"[{command_id_flag.name}, "
-            f"{positioner_id}, {running_cmd.command_uid}]: "
-            f"queuing reply UID={reply_uid} "
-            f"to command {running_cmd.command_uid}."
-        )
+        if is_logged(can_log, logging.DEBUG):
+            can_log.debug(
+                f"[{command_id_flag.name}, "
+                f"{positioner_id}, {running_cmd.command_uid}]: "
+                f"queuing reply UID={reply_uid} "
+                f"to command {running_cmd.command_uid}."
+            )
 
         asyncio.create_task(running_cmd.process_reply(msg))
 
@@ -409,6 +418,12 @@ class JaegerCAN[Bus_co: "BusABC"]:
 
         messages = cmd.get_messages()
 
+        # Remove the completed commands. This is done once per command, and not for
+        # each reply, because it needs to loop over all the messages sent.
+        self.refresh_running_commands()
+
+        log_messages = is_logged(can_log, logging.DEBUG)
+
         for message in messages:
             if cmd.status.failed:
                 can_log.debug(
@@ -435,16 +450,17 @@ class JaegerCAN[Bus_co: "BusABC"]:
                 interfaces = [cast(Bus_co, interface)]
 
             for iface in interfaces:
-                iface_idx = self.interfaces.index(iface)
-                data_hex = binascii.hexlify(message.data).decode()
-                can_log.debug(
-                    log_header + "sending message with "
-                    f"arbitration_id={message.arbitration_id}, "
-                    f"UID={message.uid}, "
-                    f"and data={data_hex!r} to "
-                    f"interface {iface_idx}, "
-                    f"bus={0 if not bus else bus!r}."
-                )
+                if log_messages:
+                    iface_idx = self.interfaces.index(iface)
+                    data_hex = binascii.hexlify(message.data).decode()
+                    can_log.debug(
+                        log_header + "sending message with "
+                        f"arbitration_id={message.arbitration_id}, "
+                        f"UID={message.uid}, "
+                        f"and data={data_hex!r} to "
+                        f"interface {iface_idx}, "
+                        f"bus={0 if not bus else bus!r}."
+                    )
 
                 if bus:
                     iface.send(message, bus=bus)

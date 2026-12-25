@@ -30,6 +30,7 @@ from jaeger.ieb import IEB
 from jaeger.kaiju import check_trajectory
 from jaeger.kaiju import explode as kaiju_explode
 from jaeger.target.configuration import (
+    BaseConfiguration,
     Configuration,
     DitheredConfiguration,
     ManualConfiguration,
@@ -58,6 +59,29 @@ if TYPE_CHECKING:
 
 
 __all__ = ["configuration"]
+
+
+# Keep a reference to the snapshot tasks so that they are not garbage collected.
+_SNAPSHOT_TASKS: set[asyncio.Task] = set()
+
+
+async def _save_configuration_snapshot(
+    actor: JaegerActor,
+    configuration: BaseConfiguration,
+):
+    """Saves a snapshot of the configuration and outputs its path.
+
+    This runs in the background and can finish after the command that started it, so
+    the keyword is output by the actor and not as a reply to the command.
+
+    """
+
+    try:
+        snapshot = await configuration.save_snapshot()
+    except Exception as err:
+        actor.write("w", {"text": f"Failed saving configuration snapshot: {err}"})
+    else:
+        actor.write("i", {"configuration_snapshot": snapshot})
 
 
 async def _load_design(
@@ -523,8 +547,12 @@ async def load(
 
     _output_configuration_loaded(command, fps)
 
-    snapshot = await fps.configuration.save_snapshot()
-    command.info(configuration_snapshot=snapshot)
+    # Do not wait for the snapshot, which takes a few seconds.
+    snapshot_task = asyncio.create_task(
+        _save_configuration_snapshot(command.actor, fps.configuration)
+    )
+    _SNAPSHOT_TASKS.add(snapshot_task)
+    snapshot_task.add_done_callback(_SNAPSHOT_TASKS.discard)
 
     if execute and not from_positions:
         cmd = await command.send_command("jaeger", "configuration execute")

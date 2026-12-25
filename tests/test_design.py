@@ -14,11 +14,12 @@ import numpy
 import polars
 import pytest
 
+from coordio.utils import object_offset
 from sdssdb.peewee.sdss5db import opsdb
 from sdsstools import yanny
 
 import jaeger
-from jaeger.target.design import Design
+from jaeger.target.design import Design, get_magloss_interpolator
 from jaeger.target.schemas import CONFSUMMARY_PARQUET_SCHEMA
 from jaeger.target.tools import configuration_to_dataframe
 from jaeger.testing import MockFPS
@@ -385,3 +386,61 @@ async def test_configuration_get_paths(mock_fps: MockFPS):
 
     reassigned = design.configuration.fibre_data.filter(polars.col.reassigned)
     assert reassigned.height > 0
+
+
+@pytest.mark.parametrize("observatory", ["APO", "LCO"])
+@pytest.mark.parametrize(
+    "lunation,skybrightness",
+    [("bright", 1.0), ("dark", 0.35)],
+)
+@pytest.mark.parametrize("fibre_type,index", [("Boss", 5), ("Apogee", 8)])
+def test_magloss_interpolator(
+    observatory: str,
+    lunation: str,
+    skybrightness: float,
+    fibre_type: str,
+    index: int,
+):
+    """The cached interpolator gives the same offsets as the coordio default."""
+
+    mags = numpy.random.default_rng(42).uniform(5, 18, (50, 10))
+
+    mag_limits = numpy.full(10, -999.0)
+    mag_limits[index] = 16.0
+
+    def get_offsets(**kwargs):
+        return object_offset(
+            mags,
+            mag_limits,
+            lunation,
+            fibre_type,
+            observatory,
+            can_offset=numpy.ones(50, dtype=bool),
+            skybrightness=skybrightness,
+            offset_min_skybrightness=0.0,
+            **kwargs,
+        )
+
+    interpolator = get_magloss_interpolator(lunation, observatory)
+    assert get_magloss_interpolator(lunation, observatory) is interpolator
+
+    expected = get_offsets()
+    offsets = get_offsets(fmagloss=interpolator)
+
+    assert (expected[0] != 0).any()
+    for value, expected_value in zip(offsets, expected, strict=True):
+        numpy.testing.assert_array_equal(value, expected_value)
+
+
+def test_design_uses_magloss_interpolator(mocker):
+    check_database()
+
+    mocked = mocker.patch("jaeger.target.design.object_offset", wraps=object_offset)
+    Design(21637, fps=MockFPS("APO"), create_configuration=False)
+
+    assert mocked.call_count > 0
+    for call in mocked.call_args_list:
+        lunation, observatory = call.args[2], call.args[4]
+        assert call.kwargs["fmagloss"] is get_magloss_interpolator(
+            lunation, observatory
+        )

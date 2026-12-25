@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 
 from typing import Any
 
@@ -17,7 +18,7 @@ import peewee
 import polars
 
 from coordio.defaults import calibration
-from coordio.utils import object_offset
+from coordio.utils import Moffat2dInterp, default_Moffat_params, object_offset
 
 from jaeger import config, log
 from jaeger.fps import FPS
@@ -31,6 +32,28 @@ from .configuration import Configuration
 
 
 __all__ = ["Design"]
+
+
+@cache
+def get_magloss_interpolator(lunation: str, observatory: str) -> Moffat2dInterp:
+    """Returns the magnitude loss interpolator used to calculate the offsets.
+
+    This is the same interpolator that ``object_offset`` creates by default, but
+    there it is recalculated for each magnitude limit, which is slow. It only
+    depends on the lunation and observatory so here it is calculated once.
+
+    Parameters
+    ----------
+    lunation
+        Either ``'bright'`` or ``'dark'``.
+    observatory
+        The observatory, ``'APO'`` or ``'LCO'``.
+
+    """
+
+    beta, fwhm = default_Moffat_params()
+
+    return Moffat2dInterp(beta=beta, FWHM=[fwhm[lunation][observatory]])
 
 
 @dataclass
@@ -251,6 +274,8 @@ class Design:
                 lunation = "dark"
                 skybrightness = 0.35
 
+            observatory = config["observatory"].upper()
+
             can_offset = group["can_offset"].to_numpy()
 
             if can_offset.any():
@@ -266,7 +291,8 @@ class Design:
                     numpy.array(mag_lim),
                     lunation,
                     fibre_type.capitalize(),
-                    config["observatory"].upper(),
+                    observatory,
+                    fmagloss=get_magloss_interpolator(lunation, observatory),
                     can_offset=can_offset,
                     skybrightness=skybrightness,
                     safety_factor=self.safety_factor,

@@ -13,6 +13,7 @@ import copy
 import enum
 import logging
 import warnings
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -25,6 +26,7 @@ from jaeger.utils.helpers import (
     Poller,
     PollerList,
     StatusMixIn,
+    is_logged,
     run_in_executor,
 )
 
@@ -406,6 +408,39 @@ async def test_run_in_executor_catch_warnings():
         result = await run_in_executor(_add, 1, 2, warn=True, catch_warnings=True)
 
     assert result == 3
+
+
+@pytest.mark.parametrize("executor", ["thread", "process"])
+async def test_run_in_executor_does_not_wait_shutdown(executor, mocker):
+    """Waiting for the workers to exit would block the event loop."""
+
+    pool_class = {"thread": ThreadPoolExecutor, "process": ProcessPoolExecutor}
+    shutdown = mocker.spy(pool_class[executor], "shutdown")
+
+    with pytest.raises(TypeError):
+        await run_in_executor(abs, "a", executor=executor)
+
+    assert shutdown.call_args.kwargs == {"wait": False}
+
+
+def test_is_logged():
+    parent = logging.getLogger("jaeger_test_is_logged")
+    parent.addHandler(logging.NullHandler(level=logging.DEBUG))
+
+    logger = logging.getLogger("jaeger_test_is_logged.child")
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    assert not is_logged(logger, logging.ERROR)
+
+    logger.addHandler(logging.NullHandler(level=logging.ERROR))
+    assert is_logged(logger, logging.ERROR)
+    assert not is_logged(logger, logging.DEBUG)
+
+    logger.propagate = True
+    assert is_logged(logger, logging.DEBUG)
+
+    logger.setLevel(logging.INFO)
+    assert not is_logged(logger, logging.DEBUG)
 
 
 async def test_run_in_executor_bad_executor():

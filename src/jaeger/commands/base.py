@@ -23,7 +23,7 @@ from jaeger import can_log, config, log, maskbits
 from jaeger.exceptions import CommandError, JaegerError, JaegerUserWarning
 from jaeger.interfaces import BusABC, Message
 from jaeger.maskbits import CommandStatus, ResponseCode
-from jaeger.utils import StatusMixIn, get_identifier, parse_identifier
+from jaeger.utils import StatusMixIn, get_identifier, is_logged, parse_identifier
 
 from . import CommandID
 
@@ -362,6 +362,12 @@ class Command(StatusMixIn[CommandStatus], Future_co):
 
         if logs is None:
             logs = [can_log]
+
+        # Formatting the message is slow for commands with many positioners.
+        logs = [ll for ll in logs if is_logged(ll, level)]
+        if len(logs) == 0:
+            return
+
         command_id = command_id or self.command_id
         c_name = command_id.name
         pid = positioner_ids or self.positioner_ids
@@ -386,14 +392,9 @@ class Command(StatusMixIn[CommandStatus], Future_co):
     def _check_replies(self):
         """Checks if the UIDs of the replies match the messages."""
 
-        sent_uids = self.message_uids
-        replies_uids = [reply.uid for reply in self.replies]
-
-        if self.is_broadcast:
-            if self._n_replies is None:  # This means it will timeout.
-                return None
-            else:
-                sent_uids = [0] * self._n_replies
+        if self.is_broadcast and self._n_replies is None:
+            # This means it will timeout.
+            return None
 
         assert self._n_replies, "_n_replies must be set."
 
@@ -408,7 +409,11 @@ class Command(StatusMixIn[CommandStatus], Future_co):
             )
             return False
 
-        # Compares each message-reply UID.
+        # Compares each message-reply UID. This is only done once all the replies
+        # have been received since this method is called for each one of them.
+        sent_uids = [0] * self._n_replies if self.is_broadcast else self.message_uids
+        replies_uids = [reply.uid for reply in self.replies]
+
         if sorted(sent_uids) != sorted(replies_uids):
             self._log(
                 "the UIDs of the messages and replies do not match.",
@@ -456,14 +461,15 @@ class Command(StatusMixIn[CommandStatus], Future_co):
 
         self.replies.append(reply)
 
-        data_hex = binascii.hexlify(reply.data).decode()
-        self._log(
-            f"positioner {reply.positioner_id} replied with "
-            f"id={reply.message.arbitration_id}, "
-            f"UID={reply.uid}, "
-            f"code={reply.response_code.name!r}, "
-            f"data={data_hex!r}"
-        )
+        if is_logged(can_log, logging.DEBUG):
+            data_hex = binascii.hexlify(reply.data).decode()
+            self._log(
+                f"positioner {reply.positioner_id} replied with "
+                f"id={reply.message.arbitration_id}, "
+                f"UID={reply.uid}, "
+                f"code={reply.response_code.name!r}, "
+                f"data={data_hex!r}"
+            )
 
         code = reply.response_code
         COMMAND_ACCEPTED = ResponseCode.COMMAND_ACCEPTED

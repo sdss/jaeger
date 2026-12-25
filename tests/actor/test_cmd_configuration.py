@@ -868,6 +868,55 @@ async def test_load_execute(actor, actor_fps: ActorMockFPS, create_async):
     assert actor_fps.trajectory_mock.call_args.args[0] is configuration.from_destination
 
 
+async def test_load_snapshot_background(
+    actor,
+    actor_fps: ActorMockFPS,
+    create_async,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The command and the trajectory do not wait for the snapshot."""
+
+    release = asyncio.Event()
+
+    async def save_snapshot(self):
+        await release.wait()
+        return "/tmp/snapshot.pdf"
+
+    monkeypatch.setattr(BaseConfiguration, "save_snapshot", save_snapshot)
+
+    command = await run(actor, f"configuration load --execute {DESIGN_ID}")
+
+    assert command.status.did_succeed
+    actor_fps.trajectory_mock.assert_awaited_once()
+    assert get_keyword(actor, "configuration_snapshot") == []
+    assert len(cmd_mod._SNAPSHOT_TASKS) == 1
+
+    release.set()
+    await asyncio.gather(*cmd_mod._SNAPSHOT_TASKS)
+    await asyncio.sleep(0)
+
+    assert get_keyword(actor, "configuration_snapshot") == ["/tmp/snapshot.pdf"]
+    assert len(cmd_mod._SNAPSHOT_TASKS) == 0
+
+
+async def test_load_snapshot_fails(
+    actor,
+    create_async,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        BaseConfiguration,
+        "save_snapshot",
+        AsyncMock(side_effect=RuntimeError("cannot plot")),
+    )
+
+    command = await run(actor, f"configuration load {DESIGN_ID}")
+
+    assert command.status.did_succeed
+    assert get_keyword(actor, "configuration_snapshot") == []
+    assert "Failed saving configuration snapshot: cannot plot" in replies_text(actor)
+
+
 async def test_load_execute_fails(actor, actor_fps: ActorMockFPS, create_async):
     actor_fps.trajectory_mock.side_effect = TrajectoryError("collision")
 

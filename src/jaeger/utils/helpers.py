@@ -37,8 +37,31 @@ __all__ = [
     "Poller",
     "PollerList",
     "StatusMixIn",
+    "is_logged",
     "run_in_executor",
 ]
+
+
+def is_logged(logger: logging.Logger, level: int) -> bool:
+    """Checks if any handler of a logger would output a message with a given level.
+
+    The ``jaeger`` loggers accept all the messages and it is their handlers that
+    filter them by level, so ``logger.isEnabledFor()`` is always `True`. Use this
+    function to avoid formatting messages that will be discarded in code that runs
+    many times, for example once per CAN message.
+
+    """
+
+    if not logger.isEnabledFor(level):
+        return False
+
+    current: logging.Logger | None = logger
+    while current is not None:
+        if any(level >= handler.level for handler in current.handlers):
+            return True
+        current = current.parent if current.propagate else None
+
+    return False
 
 
 class AsyncQueue(asyncio.Queue):
@@ -477,8 +500,13 @@ async def run_in_executor(fn, *args, catch_warnings=False, executor="thread", **
             warnings.warn(ww.message, ww.category)
 
     else:
-        with executor() as pool:
+        pool = executor()
+        try:
             result = await asyncio.get_running_loop().run_in_executor(pool, fn)
+        finally:
+            # Do not wait for the worker to exit. That blocks the event loop, for
+            # ~0.3 seconds in the case of a process.
+            pool.shutdown(wait=False)
 
     return result
 

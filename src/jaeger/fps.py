@@ -498,6 +498,8 @@ class FPS(BaseFPS):
         if get_fw_command.status.failed:
             raise JaegerError("Failed retrieving firmware version.")
 
+        firmware_versions = get_fw_command.get_firmware()
+
         # Loops over each reply and set the positioner status to OK. If the
         # positioner was not in the list, adds it.
         for reply in get_fw_command.replies:
@@ -512,7 +514,7 @@ class FPS(BaseFPS):
 
             positioner = self.positioners[reply.positioner_id]
             positioner.fps = self
-            positioner.firmware = get_fw_command.get_firmware()[reply.positioner_id]
+            positioner.firmware = firmware_versions[reply.positioner_id]
 
             if (
                 positioner.positioner_id in config["fps"]["disabled_positioners"]
@@ -1226,13 +1228,11 @@ class FPS(BaseFPS):
             log.warning("GET_FIRMWARE_VERSION timed out. Retrying.")
             return await self.update_firmware_version(timeout=timeout, is_retry=True)
 
-        for reply in get_fw_command.replies:
-            pid = reply.positioner_id
+        for pid, firmware in get_fw_command.get_firmware().items():
             if pid not in self.positioners:
                 continue
 
-            positioner = self.positioners[pid]
-            positioner.firmware = get_fw_command.get_firmware()[pid]
+            self.positioners[pid].firmware = firmware
 
         return True
 
