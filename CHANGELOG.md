@@ -18,12 +18,14 @@
   - Detect the end of a trajectory about 0.4 seconds earlier on average. The status of the positioners is now also checked just after the expected end of the move, and then every 0.25 seconds, instead of only once per second.
   - Do not block the event loop while the executors shut down.
 - The `power on` and `power off` actor commands now output `n_positioners` and the `positioner_status` of all the positioners, uncommanded, after the FPS is reinitialised. After a power off `n_positioners` is zero, unless there are offline positioners.
+- The trajectory dump file is now created after sending the trajectory, before it starts, and is overwritten when the trajectory completes or fails. Until then `end_time` is null. The new `trajectory_file` keyword has the path of the file and is output before the trajectory starts, just before `move_time`. `trajectory_dump_file` is still output only at the end.
 
 ### 🔧 Fixed
 
 - Allow the `disable` and `enable` actor commands to be used with positioners that are in the wok calibrations but not connected, for example when the array is powered off. The positioners are disabled when the FPS is next initialised.
 - Fix the proper motions of the targets of opportunity, which had `pmra` and `pmdec` swapped when they were added to a design.
 - When a CAN command fails because a positioner has no UIDs left, return the UIDs already taken to the positioners they belong to.
+- Update the positions of the positioners after a trajectory fails, for example due to a collision, and before writing the trajectory dump file. Previously `final_positions` could have the positions before the move.
 
 ## 2.0.1 - December 23, 2026
 

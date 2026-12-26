@@ -358,6 +358,9 @@
     "chiller_flow_setpoint": {
       "type": "number"
     },
+    "trajectory_file": {
+      "type": "string"
+    },
     "trajectory_dump_file": {
       "type": "string"
     },

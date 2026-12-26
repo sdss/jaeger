@@ -114,8 +114,9 @@ async def send_trajectory(
         Whether to dump a JSON with the trajectory to disk. If `True`,
         the trajectory is stored in ``/data/logs/jaeger/trajectories/<MJD>`` with
         a unique sequence for each trajectory. A string can be passed with a
-        custom path. The dump file is created only if `.Trajectory.start` is
-        called, regardless of whether the trajectory succeeds.
+        custom path. The dump file is created after sending the trajectory, before
+        it starts, and is overwritten with the final values when the trajectory
+        completes or fails. Until then ``end_time`` is null.
     extra_dump_data
         A dictionary with additional parameters to add to the dump JSON.
     save_snapshot
@@ -181,6 +182,18 @@ async def send_trajectory(
     log.debug(msg)
     if command:
         command.debug(msg)
+
+    if start_trajectory:
+        # Save the paths while the positioners move. Not being able to do it is not a
+        # reason to cancel the move.
+        try:
+            dump_trajectory(traj, finished=False)
+        except Exception as err:
+            log.error(f"Failed saving the trajectory before starting it: {err}")
+        else:
+            # This is not trajectory_dump_file, which means that the trajectory ended.
+            if command and traj.dump_file:
+                command.debug(trajectory_file=str(traj.dump_file.absolute()))
 
     log.info(f"Expected time to complete trajectory: {traj.move_time:.2f} seconds.")
     if command and traj.move_time:
@@ -252,8 +265,23 @@ def dump_trajectory(
     trajectory: Trajectory,
     path: pathlib.Path | str | None = None,
     command: CluCommand[JaegerActor] | None = None,
+    finished: bool = True,
 ):
-    """Dumps the trajectory to a JSON file."""
+    """Dumps the trajectory to a JSON file, replacing it if it exists.
+
+    Parameters
+    ----------
+    trajectory
+        The trajectory to dump.
+    path
+        The path of the file. Defaults to the ``dump_file`` of the trajectory.
+    command
+        A command to which to output the path of the file.
+    finished
+        Whether the trajectory has completed or failed. If `False`, ``end_time`` and
+        ``final_positions`` are not set.
+
+    """
 
     if path is None:
         if trajectory.dump_file is None:
@@ -263,18 +291,22 @@ def dump_trajectory(
 
     path = pathlib.Path(path).absolute()
 
-    trajectory.dump_data["success"] = not trajectory.failed
+    trajectory.dump_data["success"] = finished and not trajectory.failed
     trajectory.dump_data["trajectory_start_time"] = trajectory.start_time
     trajectory.dump_data["trajectory_send_time"] = trajectory.data_send_time
     trajectory.dump_data["use_sync_line"] = trajectory.use_sync_line
-    trajectory.dump_data["end_time"] = time.time()
-    trajectory.dump_data["final_positions"] = trajectory.fps.get_positions_dict()
+    if finished:
+        trajectory.dump_data["end_time"] = time.time()
+        trajectory.dump_data["final_positions"] = trajectory.fps.get_positions_dict()
     trajectory.dump_data["failed_positioners"] = trajectory.failed_positioners
 
     path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(path, "w") as f:
+    # Replace the file in one step, since it may be read at the same time.
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "w") as f:
         f.write(json.dumps(trajectory.dump_data, indent=2))
+    os.replace(temporary, path)
 
     if command:
         command.debug(trajectory_dump_file=str(path))
@@ -742,9 +774,21 @@ class Trajectory:
                     self,
                 )
 
-        except BaseException:
+        except BaseException as err:
             self.failed = True
             await self.fps.stop_trajectory()
+
+            # Get the positions at which the positioners stopped, which are saved in the
+            # dump file. Do not delay a cancellation, and do not hide the original error.
+            if isinstance(err, Exception):
+                try:
+                    await self.fps.update_position()
+                except Exception as update_err:
+                    log.error(
+                        "Failed updating the positions after a failed trajectory: "
+                        f"{update_err}"
+                    )
+
             raise
 
         finally:

@@ -729,6 +729,51 @@ async def test_start_locked_during_trajectory(vfps, vpositioners, mocker):
     stop_trajectory.assert_called()
 
 
+async def test_send_trajectory_locked_dumps_positions(vfps, vpositioners, monkeypatch):
+    vpositioner = vpositioners[1]
+
+    # The positioner collides and stops halfway.
+    def start_trajectory():
+        vpositioner.position = (1.5, 2.0)
+        vfps._locked = True
+
+    monkeypatch.setattr(vpositioner, "start_trajectory", start_trajectory)
+
+    command = MagicMock()
+
+    with pytest.raises(TrajectoryError, match="FPS got locked") as err:
+        await send_trajectory(
+            vfps,
+            {1: TRAJ_1},
+            use_sync_line=False,
+            save_snapshot=False,
+            command=command,
+        )
+
+    # The dump file has the positions at which the positioners stopped.
+    traj = err.value.trajectory
+    assert traj is not None and traj.dump_file is not None
+    data = json.loads(traj.dump_file.read_text())
+    assert data["success"] is False
+    assert data["initial_positions"]["1"] == pytest.approx((0.0, 0.0), abs=0.01)
+    assert data["final_positions"]["1"] == pytest.approx((1.5, 2.0), abs=0.01)
+    command.debug.assert_any_call(trajectory_dump_file=str(traj.dump_file))
+
+
+async def test_start_locked_update_position_fails(vfps, vpositioners, mocker):
+    traj = Trajectory(vfps, {1: TRAJ_1})
+    await traj.send(allow_retry=False)
+
+    vfps._locked = True
+    mocker.patch.object(vfps, "update_position", side_effect=JaegerError("No CAN"))
+
+    # The original error is not replaced.
+    with pytest.raises(TrajectoryError, match="FPS got locked during the trajectory"):
+        await traj.start(use_sync_line=False)
+
+    assert traj.failed
+
+
 class _FastTime:
     """Replaces the time module so that each call advances 10 seconds."""
 
@@ -840,6 +885,85 @@ async def test_send_trajectory_function(vfps, vpositioners, monkeypatch):
     command.info.assert_any_call(folded=False)
     command.info.assert_any_call("All positioners have reached their destinations.")
     command.debug.assert_any_call(trajectory_dump_file=str(traj.dump_file))
+
+
+async def test_send_trajectory_dumps_before_start(vfps, monkeypatch):
+    dumps = []
+    command = MagicMock()
+    start = Trajectory.start
+
+    async def read_and_start(self, **kwargs):
+        dumps.append(json.loads(self.dump_file.read_text()))
+        # The other keyword is only output when the trajectory ends.
+        keywords = [call.kwargs for call in command.mock_calls if call.kwargs]
+        path = str(self.dump_file)
+        assert keywords == [{"trajectory_file": path}, {"move_time": 0.9}]
+        return await start(self, **kwargs)
+
+    monkeypatch.setattr(Trajectory, "start", read_and_start)
+
+    traj = await send_trajectory(
+        vfps,
+        {1: TRAJ_1},
+        use_sync_line=False,
+        save_snapshot=False,
+        command=command,
+    )
+
+    assert traj.dump_file is not None
+    dumps.append(json.loads(traj.dump_file.read_text()))
+    before, after = dumps
+
+    assert before["trajectory"] == after["trajectory"]
+    assert before["trajectory_send_time"] is not None
+    assert before["success"] is False
+    assert before["trajectory_start_time"] is None
+    assert before["end_time"] is None
+    assert before["final_positions"] == {}
+
+    assert after["success"] is True
+    assert after["end_time"] > after["trajectory_start_time"]
+    assert after["final_positions"]["1"] == pytest.approx((2.0, 3.0), abs=0.01)
+
+    command.debug.assert_called_with(trajectory_dump_file=str(traj.dump_file))
+    assert list(traj.dump_file.parent.glob("*.tmp")) == []
+
+
+async def test_send_trajectory_dump_before_start_fails(vfps, vpositioners, mocker):
+    dump = mocker.patch.object(
+        trajectory_module,
+        "dump_trajectory",
+        side_effect=[OSError("No space left"), None],
+    )
+    command = MagicMock()
+
+    # The trajectory is executed anyway.
+    await send_trajectory(
+        vfps,
+        {1: TRAJ_1},
+        use_sync_line=False,
+        save_snapshot=False,
+        command=command,
+    )
+
+    assert dump.call_count == 2
+    assert not any("trajectory_file" in call.kwargs for call in command.mock_calls)
+    assert vpositioners[1].position == pytest.approx((2.0, 3.0), abs=0.01)
+
+
+async def test_send_trajectory_no_dump(vfps):
+    command = MagicMock()
+    await send_trajectory(
+        vfps,
+        {1: TRAJ_1},
+        use_sync_line=False,
+        save_snapshot=False,
+        dump=False,
+        command=command,
+    )
+
+    keywords = {key for call in command.mock_calls for key in call.kwargs}
+    assert not keywords & {"trajectory_file", "trajectory_dump_file"}
 
 
 async def test_send_trajectory_no_send(vfps, vpositioners):
