@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+### ⚙️ Engineering
+
+- Relax the `scipy` requirement to `>=1.16.0` and remove the unused `adbc-driver-postgresql` dependency. The versions previously required do not provide wheels for CentOS 7, which caused the installation to fail.
+
 ## 2.1.0 - December 28, 2026
 
 ### 🚀 New
