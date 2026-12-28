@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 2.1.0 - December 28, 2026
 
 ### 🚀 New
 
