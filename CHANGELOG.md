@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 2.1.1 - December 28, 2026
 
 ### ⚙️ Engineering
 
