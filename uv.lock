@@ -920,7 +920,7 @@ wheels = [
 
 [[package]]
 name = "jaeger"
-version = "2.1.1"
+version = "2.1.2a1"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
