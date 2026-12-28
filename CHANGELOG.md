@@ -1,5 +1,11 @@
 # Changelog
 
+## Next release
+
+### 🔧 Fixed
+
+- Fix replacing a configuration in the database (for example with `configuration load --replace`) when the database profile defines an admin user. Previously it failed with `Attempting to close database while transaction is open`.
+
 ## 2.1.1 - December 28, 2026
 
 ### ⚙️ Engineering

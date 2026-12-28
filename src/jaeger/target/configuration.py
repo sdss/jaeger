@@ -693,8 +693,12 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         if connect_database(targetdb.database) is False:
             raise RuntimeError("Cannot connect to database.")
 
-        if "admin" in targetdb.database._config:
-            targetdb.database.become_admin()
+        # Changing the user reconnects to the database, which is not possible inside a
+        # transaction. When replacing, this method calls itself in a transaction, but
+        # the user has already been changed by then.
+        database = targetdb.database
+        if "admin" in database._config and not database.in_transaction():
+            database.become_admin()
 
         assert self.assignment.site.time
         epoch = self.assignment.site.time.jd

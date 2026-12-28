@@ -582,6 +582,34 @@ def test_write_to_database_replace(configuration: Configuration):
     assert all(row.assignment_pk is not None for row in assigned)
 
 
+def test_write_to_database_replace_admin(
+    configuration: Configuration,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Changing the user reconnects, which is not possible inside a transaction."""
+
+    database = opsdb.database
+    in_transaction: list[bool] = []
+
+    monkeypatch.setitem(database._config, "admin", "test_admin")
+    monkeypatch.setattr(
+        database,
+        "become_admin",
+        lambda: in_transaction.append(database.in_transaction()),
+    )
+
+    configuration.write_to_database()
+    configuration_id = configuration.configuration_id
+
+    configuration.write_to_database(replace=True)
+
+    assert configuration.configuration_id != configuration_id
+    assert configuration.ingested
+
+    # Called once for each external call to write_to_database().
+    assert in_transaction == [False, False]
+
+
 def test_write_to_database_not_ingested(configuration: Configuration):
     configuration.configuration_id = 999999
 
