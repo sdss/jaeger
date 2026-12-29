@@ -249,17 +249,22 @@ def sdsscore(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path):
 
 
 @pytest.fixture()
-def queue():
+def queue(monkeypatch: pytest.MonkeyPatch):
     """Empties the queue and adds the opsdb schema to the search path.
 
     The queue functions (``popQueue``, ``appendQueue``) are called without
     schema, so the schema must be in the search path.
+
+    The search path is lost if the database reconnects, which happens when writing a
+    configuration if the local sdssdb profile defines an admin user. Prevent that.
 
     """
 
     check_database()
 
     database = opsdb.Queue._meta.database
+    monkeypatch.delitem(database._config, "admin", raising=False)
+
     search_path = database.execute_sql("SHOW search_path").fetchone()[0]
     database.execute_sql(f"SET search_path TO opsdb_apo, {search_path}")
 
