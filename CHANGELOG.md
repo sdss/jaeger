@@ -2,6 +2,10 @@
 
 ## Next release
 
+### ✨ Improved
+
+- The `enable` actor command now accepts multiple positioners, as `disable` does. If any of the positioners cannot be enabled the command fails and none of them are enabled.
+
 ### 🔧 Fixed
 
 - Fix replacing a configuration in the database (for example with `configuration load --replace`) when the database profile defines an admin user. Previously it failed with `Attempting to close database while transaction is open`.

@@ -151,44 +151,52 @@ async def disable(
 
 
 @jaeger_parser.command()
-@click.argument("POSITIONER-ID", type=int)
-async def enable(command: JaegerCommandType, fps: FPS, positioner_id: int):
-    """Enables a positioner"""
+@click.argument("POSITIONER-IDS", type=int, nargs=-1, required=True)
+async def enable(
+    command: JaegerCommandType,
+    fps: FPS,
+    positioner_ids: tuple[int, ...],
+):
+    """Enables one or more positioners.
+
+    If any of the positioners cannot be enabled the command fails and none of them
+    are enabled.
+
+    """
 
     permanently_disabled = config["fps"]["disabled_positioners"].copy()
     if config["fps"]["offline_positioners"] is not None:
         permanently_disabled += list(config["fps"]["offline_positioners"].keys())
 
-    # A restored positioner may have been removed from the array. Allow to enable it
-    # so that it can be removed from the list.
-    if (
-        positioner_id not in fps
-        and positioner_id not in fps.disabled
-        and not _is_in_wok(fps, positioner_id)
-    ):
-        return command.fail(f"Positioner {positioner_id} is not in the array.")
+    # Check all the positioners before enabling any of them.
+    for pid in positioner_ids:
+        # A restored positioner may have been removed from the array. Allow to enable
+        # it so that it can be removed from the list.
+        if pid not in fps and pid not in fps.disabled and not _is_in_wok(fps, pid):
+            return command.fail(f"Positioner {pid} is not in the array.")
 
-    if positioner_id in permanently_disabled:
-        return command.fail(
-            f"Positioner {positioner_id} is permanently disabled and cannot be enabled."
-        )
+        if pid in permanently_disabled:
+            return command.fail(
+                f"Positioner {pid} is permanently disabled and cannot be enabled."
+            )
 
-    if positioner_id not in fps:
-        if positioner_id not in fps.disabled:
-            command.warning(f"Positioner {positioner_id} is not disabled.")
+    for pid in positioner_ids:
+        if pid not in fps:
+            if pid not in fps.disabled:
+                command.warning(f"Positioner {pid} is not disabled.")
 
-        fps.disabled.discard(positioner_id)
-        _persist_disabled(command, fps, positioner_id, False)
+            fps.disabled.discard(pid)
+            _persist_disabled(command, fps, pid, False)
 
-        return command.finish()
+            continue
 
-    positioner = fps.positioners[positioner_id]
+        positioner = fps.positioners[pid]
 
-    if positioner.disabled is False and positioner.offline is False:
-        command.warning(f"Positioner {positioner_id} is not disabled.")
+        if positioner.disabled is False and positioner.offline is False:
+            command.warning(f"Positioner {pid} is not disabled.")
 
-    positioner.disabled = False
-    positioner.offline = False
-    _persist_disabled(command, fps, positioner_id, False)
+        positioner.disabled = False
+        positioner.offline = False
+        _persist_disabled(command, fps, pid, False)
 
     return command.finish()

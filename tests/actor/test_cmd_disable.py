@@ -103,6 +103,39 @@ async def test_enable(actor):
     assert actor.fps[2].offline is False
 
 
+async def test_enable_multiple(actor, disabled_state):
+    # 16 is not connected.
+    await invoke(actor, "disable 1 2 3 16")
+
+    command = await invoke(actor, "enable 1 2 16")
+    assert command.status.did_succeed
+
+    assert not actor.fps[1].disabled and not actor.fps[2].disabled
+    assert actor.fps[3].disabled
+    assert 16 not in actor.fps.disabled
+    assert set(saved(disabled_state)) == {3}
+
+
+@pytest.mark.parametrize("bad_pid", [4, 100])
+async def test_enable_multiple_fails(actor, disabled_state, disabled_config, bad_pid):
+    await invoke(actor, "disable 1 2")
+
+    command = await invoke(actor, f"enable 1 {bad_pid} 2")
+    assert command.status.did_fail
+
+    # None of the positioners have been enabled.
+    assert actor.fps[1].disabled and actor.fps[2].disabled
+    assert set(saved(disabled_state)) == {1, 2}
+
+
+async def test_enable_no_positioners(actor):
+    actor.fps[1].disabled = True
+
+    command = await invoke(actor, "enable")
+    assert command.status.did_fail
+    assert actor.fps[1].disabled
+
+
 async def test_enable_not_disabled(actor):
     command = await invoke(actor, "enable 1")
     assert command.status.did_succeed
