@@ -16,6 +16,7 @@ import yaml
 
 from jaeger.commands import SetCurrent
 from jaeger.exceptions import JaegerError, TrajectoryError
+from jaeger.kaiju import get_trajectory_speed
 from jaeger.maskbits import PositionerStatus
 
 
@@ -324,6 +325,32 @@ async def test_speed_fails(actor, mocker):
 
     command = await invoke(actor, "speed 1 1000 1000")
     assert command.status.did_fail
+
+
+# set-kaiju-speed
+
+
+async def test_set_kaiju_speed(actor):
+    default = get_trajectory_speed()
+
+    command = await invoke(actor, "set-kaiju-speed 0.5")
+    assert command.status.did_succeed
+    assert get_trajectory_speed() == 0.5
+
+    # The default is restored when the FPS is initialised.
+    command = await invoke(actor, "reload")
+    assert command.status.did_succeed
+    assert get_trajectory_speed() == default
+
+
+async def test_set_kaiju_speed_invalid(actor):
+    default = get_trajectory_speed()
+
+    command = await invoke(actor, "set-kaiju-speed 1000")
+    assert command.status.did_fail
+
+    assert "Invalid speed" in get_errors(actor)[0]
+    assert get_trajectory_speed() == default
 
 
 # initialise

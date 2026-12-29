@@ -49,7 +49,9 @@ from jaeger.kaiju import (
     get_path_pair_in_executor,
     get_robot_grid,
     get_snapshot_async,
+    get_trajectory_speed,
     load_robot_grid,
+    rescale_trajectory,
     warn,
 )
 from jaeger.target.assignment import Assignment, BaseAssignment, ManualAssignment
@@ -156,6 +158,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         self.to_destination: TrajectoryType = None
         self.from_destination: TrajectoryType = None
 
+        # The kaiju speed with which the trajectories were generated.
+        self.trajectory_speed: float | None = None
+
         self.created_time = time()
         self.executed: bool = False
 
@@ -180,6 +185,24 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         """Sets the fibre data in the assignment data object."""
 
         self.assignment.fibre_data = value
+
+    def update_trajectory_speed(self):
+        """Rescales the stored trajectories if the speed has changed.
+
+        Must be called before sending a stored trajectory, since the speed may have
+        been modified after the trajectory was generated.
+
+        """
+
+        speed = get_trajectory_speed()
+        if self.trajectory_speed is None or self.trajectory_speed == speed:
+            return
+
+        self.to_destination, self.from_destination = (
+            rescale_trajectory(trajectory, self.trajectory_speed, speed)
+            for trajectory in (self.to_destination, self.from_destination)
+        )
+        self.trajectory_speed = speed
 
     async def clone(
         self,
@@ -500,12 +523,16 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         attempt: int = 0
         decollided: list[int] = []
 
+        speed = get_trajectory_speed()
+
         while True:
             result = await get_path_pair_in_executor(
                 self.robot_grid,
                 path_generation_mode=path_generation_mode,
+                speed=speed,
             )
             self.to_destination, self.from_destination, did_fail, deadlocks = result
+            self.trajectory_speed = speed
 
             n_deadlocks = len(deadlocks)
 
@@ -1500,6 +1527,8 @@ class DitheredConfiguration(BaseConfiguration[Assignment]):
             new_alpha, new_beta = robot.uniformDither(self.radius)
             robot.setDestinationAlphaBeta(new_alpha, new_beta)
 
+        speed = get_trajectory_speed()
+
         (
             self.to_destination,
             self.from_destination,
@@ -1510,7 +1539,9 @@ class DitheredConfiguration(BaseConfiguration[Assignment]):
             ignore_did_fail=True,
             stop_if_deadlock=True,
             ignore_initial_collisions=True,
+            speed=speed,
         )
+        self.trajectory_speed = speed
 
         if self.to_destination is None or self.from_destination is None:
             raise ValueError("Failed generating to and from destination paths.")

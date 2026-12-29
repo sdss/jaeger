@@ -100,6 +100,9 @@ def setup_config(ieb_config_file: str, logs_dir: pathlib.Path):
     ]:
         config[section][subsection] = str(logs_dir / section / subsection)
 
+    # Remove the speed set by other tests.
+    config["kaiju"].pop("speed_override", None)
+
     # Disable logging to file.
     if jaeger.log.fh:
         jaeger.log.removeHandler(jaeger.log.fh)

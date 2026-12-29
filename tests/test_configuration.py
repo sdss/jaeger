@@ -337,6 +337,7 @@ async def test_get_paths_no_decollide(configuration: Configuration, fast_kaiju):
     from_destination = await configuration.get_paths(decollide=False)
 
     assert from_destination is configuration.from_destination
+    assert configuration.trajectory_speed == config["kaiju"]["speed"]
     assert configuration.to_destination is not None
     assert len(from_destination) == 500
 
@@ -960,6 +961,7 @@ async def test_dithered_configuration_get_paths(
     to_destination = await dithered.get_paths()
 
     assert to_destination is dithered.to_destination
+    assert dithered.trajectory_speed == config["kaiju"]["speed"]
     assert dithered.from_destination is not None
     assert get_path_pair.call_args.kwargs["ignore_initial_collisions"] is True
 

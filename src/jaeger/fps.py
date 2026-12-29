@@ -45,6 +45,7 @@ from jaeger.exceptions import (
 )
 from jaeger.ieb import IEB
 from jaeger.interfaces import BusABC
+from jaeger.kaiju import set_trajectory_speed
 from jaeger.maskbits import FPSStatus, PositionerStatus
 from jaeger.positioner import Positioner
 from jaeger.utils import Poller, PollerList
@@ -457,6 +458,9 @@ class FPS(BaseFPS):
                 f"{self.disabled_state.describe()}.",
                 JaegerUserWarning,
             )
+
+        # Restore the default speed of the trajectories.
+        set_trajectory_speed(None)
 
         # Clear all robots
         self.clear()

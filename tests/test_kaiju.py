@@ -28,7 +28,10 @@ from jaeger.kaiju import (
     get_robot_grid,
     get_snapshot,
     get_snapshot_async,
+    get_trajectory_speed,
     load_robot_grid,
+    rescale_trajectory,
+    set_trajectory_speed,
     unwind,
 )
 from jaeger.testing import MockFPS
@@ -652,3 +655,72 @@ async def test_check_trajectory_fps(folded_fps):
     }
 
     assert await check_trajectory(trajectory, fps=folded_fps) is True
+
+
+def _max_time(trajectory) -> float:
+    """Returns the time of the last point of a trajectory."""
+
+    return max(
+        points[-1][1] for arms in trajectory.values() for points in arms.values()
+    )
+
+
+def test_set_trajectory_speed():
+    default = config["kaiju"]["speed"]
+    assert get_trajectory_speed() == default
+
+    set_trajectory_speed(default / 2)
+    assert get_trajectory_speed() == default / 2
+    assert config["kaiju"]["speed"] == default
+
+    set_trajectory_speed(None)
+    assert get_trajectory_speed() == default
+
+
+@pytest.mark.parametrize("speed", [-1, 0, 0.05, 2.1, 1000, float("nan")])
+def test_set_trajectory_speed_invalid(speed):
+    with pytest.raises(JaegerError, match="Invalid speed"):
+        set_trajectory_speed(speed)
+
+    assert get_trajectory_speed() == config["kaiju"]["speed"]
+
+
+def test_rescale_trajectory(grid):
+    """Rescaling is the same as generating the trajectory with the new speed."""
+
+    grid.robotDict[16].setAlphaBeta(30.0, 175.0)
+
+    get_path_pair(grid, path_generation_mode="greedy")
+    kwargs = {"smoothPoints": 21, "pathDelay": config["kaiju"]["path_delay"]}
+    fast = grid.getPathPair(speed=2, **kwargs)
+    slow = grid.getPathPair(speed=0.5, **kwargs)
+
+    for fast_trajectory, slow_trajectory in zip(fast, slow):
+        rescaled = rescale_trajectory(fast_trajectory, 2, 0.5)
+        assert rescaled is not None
+        assert _max_time(rescaled) > 3 * _max_time(fast_trajectory)
+
+        assert rescaled.keys() == slow_trajectory.keys()
+        for pid, arms in rescaled.items():
+            for arm, points in arms.items():
+                expected = numpy.array(slow_trajectory[pid][arm])
+                assert numpy.array(points) == pytest.approx(expected)
+
+    assert rescale_trajectory(None, 2, 1) is None
+
+
+async def test_trajectory_speed_in_executor(folded_fps):
+    """The speed is used by functions that run in a different process."""
+
+    positions = _positions(folded_fps)
+    positions[16] = (30.0, 175.0)
+
+    fast = await unwind(positions)
+    set_trajectory_speed(0.5)
+    slow = await unwind(positions)
+
+    delay = config["kaiju"]["path_delay"]
+    assert _max_time(slow) - delay == pytest.approx(
+        4 * (_max_time(fast) - delay),
+        rel=0.1,
+    )

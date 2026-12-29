@@ -188,6 +188,7 @@ async def test_random_configuration_safe(folded_fps: MockFPS, fast_kaiju):
     assert configuration.from_destination is not None
     assert len(configuration.from_destination) == 500
     assert len(fast_kaiju.calls) == 1
+    assert configuration.trajectory_speed == config["kaiju"]["speed"]
 
     # In safe mode the betas are in the safe range.
     betas = configuration.fibre_data["beta"].to_numpy()

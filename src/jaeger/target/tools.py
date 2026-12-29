@@ -33,6 +33,7 @@ from jaeger.kaiju import (
     decollide_in_executor,
     get_path_pair_in_executor,
     get_robot_grid,
+    get_trajectory_speed,
 )
 from jaeger.target.schemas import (
     CONFSUMMARY_FIBER_MAP_SCHEMA,
@@ -190,9 +191,11 @@ async def create_random_configuration(
     except JaegerError:
         raise JaegerError("Decollision failed. Cannot create random configuration.")
 
+    speed = get_trajectory_speed()
     to_, from_, did_fail, deadlocks = await get_path_pair_in_executor(
         robot_grid,
         path_generation_mode=path_generation_mode,
+        speed=speed,
     )
 
     # If too many deadlocks, just try a new seed.
@@ -254,6 +257,7 @@ async def create_random_configuration(
             to_, from_, did_fail, deadlocks = await get_path_pair_in_executor(
                 robot_grid,
                 path_generation_mode=path_generation_mode,
+                speed=speed,
             )
             if did_fail is False:
                 log.info("Random configuration has been unlocked.")
@@ -286,6 +290,7 @@ async def create_random_configuration(
     configuration = ManualConfiguration(data, fps.observatory, **kwargs)
     configuration.to_destination = to_
     configuration.from_destination = from_
+    configuration.trajectory_speed = speed
 
     return configuration
 

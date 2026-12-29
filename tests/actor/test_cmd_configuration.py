@@ -43,6 +43,7 @@ from jaeger import config
 from jaeger.exceptions import JaegerError, TrajectoryError
 from jaeger.fps import _FPS_INSTANCES, FPS
 from jaeger.ieb import IEB
+from jaeger.kaiju import set_trajectory_speed
 from jaeger.maskbits import FPSStatus
 from jaeger.target.configuration import (
     BaseConfiguration,
@@ -1071,6 +1072,41 @@ async def test_execute_stored_trajectory(actor, actor_fps: ActorMockFPS):
     actor_fps.trajectory_mock.assert_awaited_once()
     assert actor_fps.trajectory_mock.call_args.args[0] is configuration.from_destination
     assert configuration.executed is True
+
+
+@pytest.mark.parametrize("name", ["execute", "reverse"])
+async def test_stored_trajectory_speed(actor, actor_fps: ActorMockFPS, name: str):
+    """Changing the speed affects trajectories that have already been generated."""
+
+    configuration = ManualConfiguration.create_from_positions(
+        "APO",
+        actor_fps.get_positions_dict(),
+        fps=actor_fps,
+    )
+    delay = config["kaiju"]["path_delay"]
+    trajectory = folded_trajectory(actor_fps)
+    for arms in trajectory.values():
+        for points in arms.values():
+            points[0][1], points[1][1] = delay, delay + 1.0
+
+    configuration.from_destination = trajectory
+    configuration.to_destination = trajectory
+    configuration.trajectory_speed = config["kaiju"]["speed"]
+    configuration.executed = name == "reverse"
+    actor_fps.configuration = configuration
+
+    # Prevent reverse from finishing early.
+    actor_fps.is_folded = AsyncMock(return_value=False)
+
+    set_trajectory_speed(config["kaiju"]["speed"] / 4)
+
+    command = await run(actor, f"configuration {name}")
+    assert command.status.did_succeed
+
+    actor_fps.trajectory_mock.assert_awaited_once()
+    for arms in actor_fps.trajectory_mock.call_args.args[0].values():
+        for points in arms.values():
+            assert [point[1] for point in points] == pytest.approx([delay, delay + 4])
 
 
 async def test_execute_invalid_trajectory(actor, actor_fps: ActorMockFPS):

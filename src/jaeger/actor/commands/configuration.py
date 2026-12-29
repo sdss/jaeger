@@ -815,6 +815,8 @@ async def execute(command: Command[JaegerActor], fps: FPS):
     if fps.configuration is None:
         return command.fail(error="A configuration must first be loaded.")
 
+    fps.configuration.update_trajectory_speed()
+
     if fps.configuration.is_dither:
         assert isinstance(fps.configuration, DitheredConfiguration)
         if fps.configuration.to_destination is not None:
@@ -877,6 +879,8 @@ async def reverse(command: Command[JaegerActor], fps: FPS, explode: bool = False
         return command.fail(error="The configuration was not executed. Try unwinding.")
 
     await fps.update_position()
+
+    configuration.update_trajectory_speed()
 
     if configuration.is_dither:
         trajectory = configuration.from_destination
