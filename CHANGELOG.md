@@ -1,5 +1,15 @@
 # Changelog
 
+## Next release
+
+### 🚀 New
+
+- [#292](https://github.com/sdss/jaeger/pull/292): `configuration preload` now detects designs that observe the same targets as the current one with the other fibre (APOGEE or BOSS). In that case `configuration execute` moves the robots directly from their current positions to the new targets, as in the FVC loop, instead of requiring the array to be folded. Robots that would need a large move (for example because the target is across the limit of the alpha arm) or that would collide are not moved, and if the former are more than 1% of the targets (`max_large_move_fraction`), without counting robots that were already off target, the design is preloaded normally. The new `preloaded_is_offset` keyword indicates whether the robots do not need to be folded; if they are folded anyway, the configuration is executed as usual. Use `--no-offset-trajectory` to disable this mode. The limits are set in the new `configuration.offset_trajectory` section of the configuration file.
+
+### 🔧 Fixed
+
+- [#292](https://github.com/sdss/jaeger/pull/292): Do not clone the current configuration, or group designs in the queue to calculate the epoch delay, if the new design has the same targets but observes them with different fibres. The assignment hash does not include the fibre, so these designs were considered identical and the robots were not moved.
+
 ## 2.1.2 - December 30, 2026
 
 ### 🚀 New

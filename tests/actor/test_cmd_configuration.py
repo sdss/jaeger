@@ -1005,6 +1005,50 @@ async def test_preload(actor, actor_fps: ActorMockFPS, create_async, queue):
     assert queue.select().first().position == 1
 
 
+async def _fake_offset_paths(self):
+    """Sets an offset trajectory that starts at the current positions."""
+
+    await self.get_paths()
+    self.offset_trajectory = folded_trajectory(self.fps)
+    return True
+
+
+@pytest.mark.parametrize("flag", ["", "--no-offset-trajectory "])
+async def test_preload_offset(
+    actor,
+    actor_fps: ActorMockFPS,
+    create_async,
+    monkeypatch: pytest.MonkeyPatch,
+    flag: str,
+):
+    monkeypatch.setattr(Configuration, "get_offset_paths", _fake_offset_paths)
+
+    command = await run(actor, f"configuration preload {flag}{DESIGN_ID}")
+    assert command.status.did_succeed
+
+    preloaded = actor_fps._preloaded_configuration
+    assert preloaded is not None
+    assert preloaded.from_destination is not None
+    assert (preloaded.offset_trajectory is None) is bool(flag)
+
+    assert get_keyword(actor, "preloaded_is_offset") == ["F" if flag else "T"]
+
+
+async def test_load_does_not_use_offset(
+    actor,
+    actor_fps: ActorMockFPS,
+    create_async,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    get_offset_paths = AsyncMock()
+    monkeypatch.setattr(Configuration, "get_offset_paths", get_offset_paths)
+
+    command = await run(actor, f"configuration load {DESIGN_ID}")
+
+    assert command.status.did_succeed
+    get_offset_paths.assert_not_called()
+
+
 async def test_preload_make_active(actor, actor_fps: ActorMockFPS, create_async):
     command = await run(actor, f"configuration preload --make-active {DESIGN_ID}")
 
@@ -1112,6 +1156,68 @@ async def test_stored_trajectory_speed(actor, actor_fps: ActorMockFPS, name: str
     for arms in actor_fps.trajectory_mock.call_args.args[0].values():
         for points in arms.values():
             assert [point[1] for point in points] == pytest.approx([delay, delay + 4])
+
+
+@pytest.fixture()
+def offset_configuration(actor_fps: ActorMockFPS):
+    """A configuration with an offset trajectory and the robots deployed."""
+
+    configuration = ManualConfiguration.create_from_positions(
+        "APO",
+        actor_fps.get_positions_dict(),
+        fps=actor_fps,
+    )
+    configuration.from_destination = folded_trajectory(actor_fps)
+
+    for positioner in actor_fps.values():
+        positioner.alpha, positioner.beta = 100.0, 150.0
+
+    configuration.offset_trajectory = folded_trajectory(actor_fps)
+    actor_fps.configuration = configuration
+
+    yield configuration
+
+
+async def test_execute_offset(actor, actor_fps: ActorMockFPS, offset_configuration):
+    command = await run(actor, "configuration execute")
+
+    assert command.status.did_succeed
+    assert "Using stored offset trajectory" in replies_text(actor)
+
+    trajectory = actor_fps.trajectory_mock.call_args.args[0]
+    assert trajectory is offset_configuration.offset_trajectory
+    assert offset_configuration.executed is True
+
+
+async def test_execute_offset_folded(
+    actor,
+    actor_fps: ActorMockFPS,
+    offset_configuration,
+):
+    """If the robots have been folded, executes the normal trajectory."""
+
+    actor_fps.fold()
+
+    command = await run(actor, "configuration execute")
+
+    assert command.status.did_succeed
+    trajectory = actor_fps.trajectory_mock.call_args.args[0]
+    assert trajectory is offset_configuration.from_destination
+
+
+async def test_execute_offset_robots_moved(
+    actor,
+    actor_fps: ActorMockFPS,
+    offset_configuration,
+):
+    next(iter(actor_fps.values())).alpha = 120.0
+
+    command = await run(actor, "configuration execute")
+
+    assert command.status.did_fail
+    assert "The robots have moved" in replies_text(actor)
+    actor_fps.trajectory_mock.assert_not_called()
+    assert offset_configuration.executed is False
 
 
 async def test_execute_invalid_trajectory(actor, actor_fps: ActorMockFPS):

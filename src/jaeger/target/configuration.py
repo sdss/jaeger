@@ -158,6 +158,10 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         self.to_destination: TrajectoryType = None
         self.from_destination: TrajectoryType = None
 
+        # A trajectory from the positions of the robots when the configuration was
+        # preloaded to the targets, without folding. See Configuration.get_offset_paths.
+        self.offset_trajectory: TrajectoryType = None
+
         # The kaiju speed with which the trajectories were generated.
         self.trajectory_speed: float | None = None
 
@@ -198,9 +202,13 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         if self.trajectory_speed is None or self.trajectory_speed == speed:
             return
 
-        self.to_destination, self.from_destination = (
+        self.to_destination, self.from_destination, self.offset_trajectory = (
             rescale_trajectory(trajectory, self.trajectory_speed, speed)
-            for trajectory in (self.to_destination, self.from_destination)
+            for trajectory in (
+                self.to_destination,
+                self.from_destination,
+                self.offset_trajectory,
+            )
         )
         self.trajectory_speed = speed
 
@@ -243,6 +251,9 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
         new.configuration_id = None
         new.is_cloned = True
         new.cloned_from = original_configuration_id
+
+        # The robots are already at the targets.
+        new.offset_trajectory = None
 
         if design_id is not None and new.design_id is not None:
             if new.design:
@@ -463,22 +474,7 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             if len(self.robot_grid.getCollidedRobotList()) > 0:
                 raise TrajectoryError("The robot grid remains collided.")
 
-        # Save the grid before trying to generate paths. Mostly for debugging
-        # if something fails.
-        now = Time.now()
-        grid_dump = dump_robot_grid(self.robot_grid)
-        grid_dump_path = os.path.join(
-            config["fps"]["robot_grid_dumps"],
-            str(get_sjd(self.assignment.observatory.upper())),
-            f"grid_dump_{now.isot}.json",
-        )
-
-        try:
-            os.makedirs(os.path.dirname(grid_dump_path), exist_ok=True)
-            with open(grid_dump_path, "w") as fd:  # noqa: ASYNC230
-                json.dump(grid_dump, fd)
-        except Exception as ee:
-            self.log(f"Error saving grid dump: {ee}", level=logging.ERROR)
+        self._save_grid_dump()
 
         # Fix deadlocks (this sets the trajectories in the instance).
         self.log("Generating path pair.")
@@ -508,6 +504,28 @@ class BaseConfiguration[AssignmentType: BaseAssignment]:
             raise TrajectoryError("Cannot find valid trajectory.")
 
         return self.from_destination
+
+    def _save_grid_dump(self):
+        """Saves the robot grid to disk.
+
+        Called before trying to generate paths, mostly for debugging if something fails.
+
+        """
+
+        now = Time.now()
+        grid_dump = dump_robot_grid(self.robot_grid)
+        grid_dump_path = os.path.join(
+            config["fps"]["robot_grid_dumps"],
+            str(get_sjd(self.assignment.observatory.upper())),
+            f"grid_dump_{now.isot}.json",
+        )
+
+        try:
+            os.makedirs(os.path.dirname(grid_dump_path), exist_ok=True)
+            with open(grid_dump_path, "w") as fd:
+                json.dump(grid_dump, fd)
+        except Exception as ee:
+            self.log(f"Error saving grid dump: {ee}", level=logging.ERROR)
 
     async def _resolve_deadlocks(
         self,
@@ -1456,6 +1474,248 @@ class Configuration(BaseConfiguration[Assignment]):
             f"<Configuration (configuration_id={self.configuration_id} "
             f"design_id={self.design_id})>"
         )
+
+    async def get_offset_paths(self) -> bool:
+        """Tries to generate a trajectory to the targets without folding the robots.
+
+        This is meant for designs that observe the same targets as the current one but
+        swapping the APOGEE and BOSS fibres. In that case the fibres only need to move
+        by the distance between them, and the robots can go from their current
+        positions to the new targets with a small offset, as in the FVC loop.
+
+        The robots that are not assigned stay at their current positions. An assigned
+        robot is also held at its current position, and will not be on target, if
+
+        - its APOGEE or BOSS fibres would move more than the distance between them, plus
+          ``distance_tolerance`` (in mm),
+        - any of its arms would move more than ``max_angle`` degrees. This happens when
+          the target is at the other side of the limit of the alpha arm,
+        - or it would collide at the new position.
+
+        The targets lost to collisions would also be lost in a normal configuration, but
+        not those that require a large move. If the fraction of the latter is larger than
+        ``max_large_move_fraction``, or if it is not possible to generate the
+        trajectories, the configuration is not modified and `.get_paths` must be used
+        instead. Robots that were already off target for the same target in the current
+        configuration do not count towards that fraction. The parameters are defined in
+        ``configuration.offset_trajectory``.
+
+        In addition to `.offset_trajectory`, this method sets the trajectories between
+        the targets and the folded position, as `.get_paths` does, which are needed to
+        fold the robots after observing the configuration.
+
+        Returns
+        -------
+        result
+            `True` if the offset trajectory has been generated.
+
+        """
+
+        fibre_data = self.fibre_data.clone()
+
+        try:
+            if await self._get_offset_paths():
+                return True
+        except (JaegerError, RuntimeError) as err:  # kaiju raises RuntimeError.
+            self.log(
+                f"Cannot use an offset trajectory: {err}",
+                level=logging.WARNING,
+            )
+
+        self.fibre_data = fibre_data
+        self.to_destination = self.from_destination = self.offset_trajectory = None
+        self._decollided = []
+
+        return False
+
+    def _get_already_off_target(self, fps: FPS) -> set[int]:
+        """Returns the robots that are off target in the current FPS configuration.
+
+        Only includes robots that are assigned to the same target in this configuration.
+
+        """
+
+        current = fps.configuration
+
+        # In dithered configurations all the robots are marked as off target.
+        if current is None or current.is_dither or not current.executed:
+            return set()
+
+        def get_targets(data: polars.DataFrame) -> set[tuple[int, int]]:
+            data = data.filter(polars.col.assigned, polars.col.catalogid.is_not_null())
+            return set(data[["positioner_id", "catalogid"]].iter_rows())
+
+        off_target = current.fibre_data.filter(~polars.col.on_target)
+
+        return {
+            pid for pid, _ in get_targets(off_target) & get_targets(self.fibre_data)
+        }
+
+    async def _get_offset_paths(self) -> bool:
+        """Generates the offset trajectory. See `.get_offset_paths`."""
+
+        options = config["configuration"].get("offset_trajectory", {})
+        distance_tolerance: float = options.get("distance_tolerance", 0.5)
+        max_angle: float = options.get("max_angle", 30.0)
+        max_large_move_fraction: float = options.get("max_large_move_fraction", 0.01)
+
+        fps = self.fps or FPS.get_instance()
+        assert isinstance(fps, FPS), "FPS instance not initialised."
+
+        await fps.update_position()
+        positions = fps.get_positions_dict()
+
+        self.robot_grid = self._initialise_grid()
+        robots = {
+            robot.id: robot
+            for robot in self.robot_grid.robotDict.values()
+            if not robot.isOffline
+        }
+        offline = [pid for pid in self.robot_grid.robotDict if pid not in robots]
+
+        current: dict[int, tuple[float, float]] = {}
+        for pid in robots:
+            alpha, beta = positions.get(pid, (None, None))
+            if alpha is None or beta is None:
+                raise JaegerError(f"The position of positioner {pid} is unknown.")
+            current[pid] = (alpha, beta)
+
+        # Same tolerance as FPS.is_folded(), which fails if a position is unknown.
+        lattice = config["kaiju"]["lattice_position"]
+        if numpy.allclose([*current.values()], lattice, rtol=0, atol=1):
+            self.log(
+                "Not using an offset trajectory. The robots are folded.",
+                level=logging.DEBUG,
+            )
+            return False
+
+        valid = self.fibre_data.filter(polars.col.assigned & polars.col.valid)
+        targets: dict[int, tuple[float, float]] = {
+            pid: (alpha, beta)
+            for pid, alpha, beta in valid[
+                ["positioner_id", "alpha", "beta"]
+            ].iter_rows()
+            if pid in robots
+        }
+
+        held: set[int] = set()
+
+        # Move the robots in the grid to the new positions if the move is small.
+        for pid, robot in robots.items():
+            robot.setAlphaBeta(*current[pid])
+            if pid not in targets:
+                continue
+
+            old_apogee = numpy.array(robot.apWokXYZ)
+            old_boss = numpy.array(robot.bossWokXYZ)
+
+            robot.setAlphaBeta(*targets[pid])
+
+            distance = max(
+                numpy.linalg.norm(numpy.array(robot.apWokXYZ) - old_apogee),
+                numpy.linalg.norm(numpy.array(robot.bossWokXYZ) - old_boss),
+            )
+            max_distance = numpy.linalg.norm(old_apogee - old_boss) + distance_tolerance
+            angle = numpy.abs(numpy.subtract(targets[pid], current[pid])).max()
+
+            if distance > max_distance or angle > max_angle:
+                robot.setAlphaBeta(*current[pid])
+                held.add(pid)
+
+        # Do not count the robots that were already off target. Note that if there are no
+        # targets, or none can be reached, this is not an offset.
+        n_large = len(held)
+        n_lost = len(held - self._get_already_off_target(fps))
+        max_lost = max_large_move_fraction * len(targets)
+        if n_large == len(targets) or n_lost > max_lost:
+            # This is the case for most designs.
+            self.log(
+                "Not using an offset trajectory. "
+                f"{n_large} of {len(targets)} robots require a large move "
+                f"({n_large - n_lost} were already off target).",
+                level=logging.DEBUG,
+            )
+            return False
+
+        # Hold the robots that would collide. First try to hold only one of the robots in
+        # each collision. If that is not enough hold all the collided robots. Holding a
+        # robot can cause a collision with a neighbour, so repeat until there are none.
+        while collided := self.robot_grid.getCollidedRobotList():
+            moving = [pid for pid in collided if pid in targets and pid not in held]
+            if len(moving) == 0:
+                raise TrajectoryError(f"Robots {sorted(collided)} are collided.")
+
+            n_held = len(held)
+            for pid in moving:
+                if not self.robot_grid.isCollided(pid):
+                    continue
+                robots[pid].setAlphaBeta(*current[pid])
+                if self.robot_grid.isCollided(pid):
+                    robots[pid].setAlphaBeta(*targets[pid])
+                else:
+                    held.add(pid)
+
+            if len(held) == n_held:
+                for pid in moving:
+                    robots[pid].setAlphaBeta(*current[pid])
+                held.update(moving)
+
+        # Update the coordinates of the robots that are not at their targets.
+        self.fibre_data = self.fibre_data.with_columns(
+            offline=polars.col.offline | polars.col.positioner_id.is_in(offline)
+        )
+
+        not_on_target = [
+            pid
+            for pid in self.robot_grid.robotDict
+            if pid not in targets or pid in held
+        ]
+        self.update_coordinates_from_robot_grid(positioner_ids=not_on_target)
+
+        self._decollided = sorted(held)
+        self.fibre_data = self.fibre_data.with_columns(
+            reassigned=polars.col.reassigned
+            | polars.col.positioner_id.is_in(not_on_target),
+            decollided=polars.col.decollided
+            | polars.col.positioner_id.is_in(self._decollided),
+        )
+
+        # Trajectories between the new positions and the folded position. Do not solve
+        # deadlocks since that moves the robots to random positions.
+        self._save_grid_dump()
+        new = {pid: (robot.alpha, robot.beta) for pid, robot in robots.items()}
+        await self._resolve_deadlocks(n_retries=-1)
+
+        # And now the trajectory from the current to the new positions. The current
+        # positions may be slightly collided after the FVC loop.
+        offset_grid = get_robot_grid(fps)
+        for pid in robots:
+            offset_grid.robotDict[pid].setAlphaBeta(*current[pid])
+            offset_grid.robotDict[pid].setDestinationAlphaBeta(*new[pid])
+
+        trajectory, _, did_fail, deadlocks = await get_path_pair_in_executor(
+            offset_grid,
+            path_generation_mode="greedy",
+            stop_if_deadlock=True,
+            ignore_initial_collisions=True,
+            speed=self.trajectory_speed,
+        )
+        if did_fail or trajectory is None:
+            raise TrajectoryError(
+                f"{len(deadlocks)} deadlocks were found in the offset trajectory."
+            )
+
+        self.offset_trajectory = trajectory
+
+        if len(held) > 0:
+            self.log(
+                f"{len(held)} positioners will not be moved to their targets "
+                f"({n_large} require a large move and {len(held) - n_large} would "
+                f"collide): {self._decollided}.",
+                level=logging.WARNING,
+            )
+
+        return True
 
 
 class DitheredConfiguration(BaseConfiguration[Assignment]):

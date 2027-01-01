@@ -165,7 +165,7 @@ def get_designid_from_queue(
     hash = targetdb.Design.get_by_id(design.design_id).assignment_hash.hex
 
     design_hashes = (
-        opsdb.Queue.select(opsdb.Queue.position)
+        opsdb.Queue.select(opsdb.Queue.position, opsdb.Queue.design_id)  # ty: ignore[missing-attribute]
         .join(targetdb.Design, on=(targetdb.Design.design_id == opsdb.Queue.design_id))  # ty: ignore[missing-attribute]
         .where(targetdb.Design.assignment_hash == hash)
         .where(opsdb.Queue.position >= (1 if pop is False else -1))
@@ -176,7 +176,11 @@ def get_designid_from_queue(
     # This should not happen, but if the first entry does not have position 1,
     # just leave because something weird happened. Note that the position can be -1
     # if we have pop the design.
-    positions = next(zip(*design_hashes))
+    positions = [
+        position
+        for position, design_id in design_hashes  # ty: ignore[not-iterable]
+        if match_assignment_hash(design.design_id, design_id)
+    ]
     if positions[0] > 1:
         return (design.design_id, 0.0)
 
@@ -377,7 +381,12 @@ def load_fields(
 
 @check_database
 def match_assignment_hash(design_id1: int, design_id2: int):
-    """Checks if the assignment hashes of two designs match."""
+    """Checks if two designs have the same assignments.
+
+    The assignment hash only includes the targets and holes, so designs with the same
+    hash are also required to observe the targets with the same fibres.
+
+    """
 
     if design_id1 == design_id2:
         return True
@@ -385,4 +394,17 @@ def match_assignment_hash(design_id1: int, design_id2: int):
     design1 = targetdb.Design.get_by_id(design_id1)
     design2 = targetdb.Design.get_by_id(design_id2)
 
-    return design1.assignment_hash.hex == design2.assignment_hash.hex
+    if design1.assignment_hash.hex != design2.assignment_hash.hex:
+        return False
+
+    Assignment = targetdb.Assignment
+    fibres1, fibres2 = (
+        set(
+            Assignment.select(Assignment.hole, Assignment.instrument)
+            .where(Assignment.design == design_id)
+            .tuples()
+        )
+        for design_id in (design_id1, design_id2)
+    )
+
+    return fibres1 == fibres2

@@ -96,6 +96,10 @@ configuration:
   max_designs_epoch: 4
   offset_min_skybrightness: 0.0
   safety_factor: null
+  offset_trajectory:
+    distance_tolerance: 0.5
+    max_angle: 30
+    max_large_move_fraction: 0.01
   targets_of_opportunity:
     replace: false
     path: $TOO_DATA_DIR/current

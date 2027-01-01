@@ -101,6 +101,7 @@ async def _load_design(
     path_generation_mode: str | None = None,
     safety_factor: float | None = None,
     offset_min_skybrightness: float | None = None,
+    allow_offset_trajectory: bool = False,
 ):
     """Helper to load or preload a design."""
 
@@ -268,6 +269,12 @@ async def _load_design(
     if get_paths and configuration.is_cloned is False:
         command.info("Calculating trajectories.")
         configuration.set_command(command)
+
+        if allow_offset_trajectory and isinstance(configuration, Configuration):
+            if await configuration.get_offset_paths():
+                command.info("The design can be executed without folding the robots.")
+                return configuration
+
         await configuration.get_paths(
             decollide=True,
             path_generation_mode=path_generation_mode,
@@ -723,6 +730,12 @@ async def clone(command: Command[JaegerActor], fps: FPS):
     type=float,
     help="Minimum sky brightness for the offset.",
 )
+@click.option(
+    "--no-offset-trajectory",
+    is_flag=True,
+    help="Always fold the robots before executing the design, even if the fibres "
+    "only need to move by the distance between the APOGEE and BOSS fibres.",
+)
 @click.argument("DESIGNID", type=int, required=False)
 @timeout(300)
 async def preload(
@@ -743,6 +756,7 @@ async def preload(
     assign_skies: bool | None = None,
     safety_factor: float | None = None,
     offset_min_skybrightness: float | None = None,
+    no_offset_trajectory: bool = False,
 ):
     """Preloads a design.
 
@@ -751,6 +765,12 @@ async def preload(
     new configuration is stored separately. To make the preloaded configuration
     active either pass the --make-active flag or run
     jaeger configuration load --from-preloaded.
+
+    If the robots are deployed and the new design observes the same targets with the
+    other fibre (APOGEE or BOSS), the robots do not need to be folded and jaeger
+    configuration execute will move them directly to the new positions. In that case
+    the preloaded_is_offset keyword is true. To always fold the robots use
+    --no-offset-trajectory.
 
     """
 
@@ -773,6 +793,7 @@ async def preload(
         apogee_wavelength=apogee_wavelength,
         safety_factor=safety_factor,
         offset_min_skybrightness=offset_min_skybrightness,
+        allow_offset_trajectory=not no_offset_trajectory,
     )
 
     if configuration is False:
@@ -792,6 +813,7 @@ async def preload(
     command.info(
         design_preloaded=configuration.design_id,
         preloaded_is_cloned=configuration.is_cloned,
+        preloaded_is_offset=configuration.offset_trajectory is not None,
     )
 
     if make_active:
@@ -807,7 +829,12 @@ async def preload(
 
 @configuration.command()
 async def execute(command: Command[JaegerActor], fps: FPS):
-    """Executes a configuration trajectory (folded to targets)."""
+    """Executes a configuration trajectory (folded to targets).
+
+    If the configuration was preloaded with an offset trajectory and the robots are
+    not folded, moves them directly from their current positions to the targets.
+
+    """
 
     if fps.locked:
         return command.fail(error="The FPS is locked.")
@@ -825,6 +852,15 @@ async def execute(command: Command[JaegerActor], fps: FPS):
         else:
             command.info(text="Calculating trajectory.")
             trajectory = await fps.configuration.get_paths()
+    elif fps.configuration.offset_trajectory and not (await fps.is_folded()):
+        trajectory = fps.configuration.offset_trajectory
+        command.info(text="Using stored offset trajectory. Not folding the robots.")
+
+        if not (await check_trajectory(trajectory, fps=fps, atol=1)):
+            return command.fail(
+                error="Trajectory validation failed. The robots have moved since the "
+                "design was preloaded. Fold them and execute the configuration again."
+            )
     else:
         if fps.configuration.from_destination is not None:
             trajectory = fps.configuration.from_destination
