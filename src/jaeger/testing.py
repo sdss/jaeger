@@ -568,6 +568,9 @@ class MockFPS(FPS):
 
         self._locked = False
 
+        self._configuration = None
+        self._previous_configurations = []
+
     def rearrange(self, new_positions: Mapping[int, Mapping[str, float | bool]]):
         """Reset the positioner to a new configuration."""
 

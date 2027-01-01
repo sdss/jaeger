@@ -313,6 +313,10 @@
     "preloaded_is_cloned": {
       "type": "boolean"
     },
+    "preloaded_is_offset": {
+      "type": "boolean",
+      "description": "Whether the preloaded design can be executed from the current positions, without folding the robots"
+    },
     "fvc_filename": {
       "type": "string"
     },

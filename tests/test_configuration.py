@@ -921,6 +921,444 @@ async def test_clone_no_database(configuration: Configuration):
     assert new.design_id == DESIGN_ID
 
 
+# --- Offset trajectories -----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def swapped_base(base_design: Design):
+    """The base design with swapped fibres and an FPS at the base design positions.
+
+    Only includes the targets that can be reached with both fibres without collisions.
+
+    """
+
+    base = base_design.configuration
+
+    fps = MockFPS("APO")
+    fps.discard()
+
+    design = copy.deepcopy(base_design)
+    design.target_data = design.target_data.with_columns(
+        fibre_type=polars.col.fibre_type.replace({"APOGEE": "BOSS", "BOSS": "APOGEE"})
+    )
+    swapped = Configuration(design, fps=fps, epoch=base.epoch)
+
+    def get_targets(configuration: Configuration):
+        rows = configuration.fibre_data.filter(polars.col.assigned & polars.col.valid)
+        return {
+            pid: (alpha, beta)
+            for pid, alpha, beta in rows[["positioner_id", "alpha", "beta"]].iter_rows()
+        }
+
+    old, new = get_targets(base), get_targets(swapped)
+    good = {
+        pid
+        for pid in old.keys() & new.keys()
+        if numpy.abs(numpy.subtract(old[pid], new[pid])).max() < 30
+    }
+
+    # Fold the robots that collide in either of the configurations.
+    grid = base._initialise_grid()
+    while True:
+        collided: set[int] = set()
+        for positions in (old, new):
+            for pid, robot in grid.robotDict.items():
+                robot.setAlphaBeta(*(positions[pid] if pid in good else (10, 170)))
+            collided |= set(grid.getCollidedRobotList())
+        if not collided:
+            break
+        good -= collided
+
+    for pid in good:
+        fps[pid].alpha, fps[pid].beta = old[pid]
+
+    swapped.fibre_data = swapped.fibre_data.with_columns(
+        assigned=polars.col.assigned & polars.col.positioner_id.is_in(list(good))
+    )
+
+    yield swapped, fps, sorted(good)
+
+
+@pytest.fixture()
+def swapped(swapped_base):
+    """A copy of the swapped configuration, its FPS, and the assigned robots."""
+
+    base, base_fps, pids = swapped_base
+
+    fps = MockFPS(
+        "APO",
+        {pid: {"alpha": pos.alpha, "beta": pos.beta} for pid, pos in base_fps.items()},
+    )
+    fps.discard()
+
+    new = copy.deepcopy(base)
+    new.fps = fps
+    new.robot_grid = new._initialise_grid()
+
+    yield new, fps, pids
+
+
+def _get_targets(configuration: Configuration) -> dict[int, tuple[float, float]]:
+    rows = configuration.fibre_data.filter(polars.col.assigned)
+    return {
+        pid: (alpha, beta)
+        for pid, alpha, beta in rows[["positioner_id", "alpha", "beta"]].iter_rows()
+    }
+
+
+def _ends(trajectory, pid: int, index: int) -> tuple[float, float]:
+    return tuple(trajectory[pid][arm][index][0] for arm in ("alpha", "beta"))
+
+
+async def test_offset_paths(swapped, fast_kaiju):
+    configuration, fps, pids = swapped
+    assert len(pids) > 300
+
+    targets = _get_targets(configuration)
+    lattice = tuple(config["kaiju"]["lattice_position"])
+
+    assert await configuration.get_offset_paths() is True
+
+    offset = configuration.offset_trajectory
+    assert offset is not None and len(offset) == 500
+
+    for pid in fps:
+        current = (fps[pid].alpha, fps[pid].beta)
+        final = targets.get(pid, current)  # Unassigned robots do not move.
+
+        assert _ends(offset, pid, 0) == pytest.approx(current)
+        assert _ends(offset, pid, -1) == pytest.approx(final)
+
+        # The robots can be folded from the new positions.
+        assert _ends(configuration.to_destination, pid, 0) == pytest.approx(final)
+        assert _ends(configuration.to_destination, pid, -1) == lattice
+        assert _ends(configuration.from_destination, pid, 0) == lattice
+
+    fdata = configuration.fibre_data
+    assigned = fdata.filter(polars.col.assigned)
+    assert assigned["on_target"].all()
+    assert not assigned["reassigned"].any()
+    assert not fdata["decollided"].any()
+
+    unassigned = fdata.filter(~polars.col.positioner_id.is_in(pids))
+    assert unassigned["reassigned"].all()
+    assert not unassigned["on_target"].any()
+
+
+async def test_offset_paths_kaiju(swapped):
+    """Test the offset trajectory with the real kaiju path generation."""
+
+    configuration, _, pids = swapped
+
+    assert await configuration.get_offset_paths() is True
+    assert configuration.offset_trajectory is not None
+    assert configuration.to_destination is not None
+
+    targets = _get_targets(configuration)
+    for pid in pids:
+        end = _ends(configuration.offset_trajectory, pid, -1)
+        assert end == pytest.approx(targets[pid], abs=0.1)
+
+    # The offset is much faster than folding.
+    offset_time, fold_time = (
+        max(arm[-1][1] for arms in trajectory.values() for arm in arms.values())
+        for trajectory in (
+            configuration.offset_trajectory,
+            configuration.to_destination,
+        )
+    )
+    assert offset_time < 10 < fold_time
+
+
+async def test_offset_paths_speed(swapped, fast_kaiju):
+    configuration, _, pids = swapped
+    assert await configuration.get_offset_paths() is True
+
+    speed = config["kaiju"]["speed"]
+    end_time = configuration.offset_trajectory[pids[0]]["alpha"][-1][1]
+
+    configuration.trajectory_speed = speed * 2
+    configuration.update_trajectory_speed()
+
+    delay = config["kaiju"]["path_delay"]
+    new_time = configuration.offset_trajectory[pids[0]]["alpha"][-1][1]
+    assert new_time - delay == pytest.approx((end_time - delay) * 2)
+
+
+def _check_held(configuration: Configuration, fps: MockFPS, held: list[int]):
+    """Checks that robots stay at their positions and are marked as off target."""
+
+    for pid in held:
+        current = (fps[pid].alpha, fps[pid].beta)
+        assert _ends(configuration.offset_trajectory, pid, -1) == pytest.approx(current)
+
+    rows = configuration.fibre_data.filter(polars.col.positioner_id.is_in(held))
+    assert rows["decollided"].all() and rows["reassigned"].all()
+    assert not rows["on_target"].any()
+    assert rows["alpha"].to_list() == pytest.approx(
+        [fps[pid].alpha for pid in rows["positioner_id"]]
+    )
+
+
+async def test_offset_paths_large_distance(swapped, fast_kaiju):
+    """A robot that is far from its target is not moved."""
+
+    configuration, fps, pids = swapped
+
+    # Fold one robot. Folded robots do not collide with their neighbours.
+    pid = next(pid for pid in pids if fps[pid].beta < 120)
+    fps[pid].alpha, fps[pid].beta = config["kaiju"]["lattice_position"]
+
+    assert await configuration.get_offset_paths() is True
+
+    assert pid in configuration._decollided
+    _check_held(configuration, fps, configuration._decollided)
+
+
+async def test_offset_paths_large_angle(
+    swapped,
+    fast_kaiju,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A robot does not move if the arms would move by a large angle."""
+
+    configuration, fps, _ = swapped
+    targets = _get_targets(configuration)
+
+    options = {"max_angle": 3.0}
+    monkeypatch.setitem(config["configuration"], "offset_trajectory", options)
+
+    # With the default fraction this is not an offset.
+    await _check_no_offset(configuration)
+
+    options = {"max_angle": 3.0, "max_large_move_fraction": 1.0}
+    monkeypatch.setitem(config["configuration"], "offset_trajectory", options)
+    assert await configuration.get_offset_paths() is True
+
+    large = [
+        pid
+        for pid, target in targets.items()
+        if numpy.abs(numpy.subtract(target, (fps[pid].alpha, fps[pid].beta))).max() > 3
+    ]
+    assert len(large) > 0
+    assert set(large) <= set(configuration._decollided)
+    _check_held(configuration, fps, configuration._decollided)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["off_target", "on_target", "not_executed", "dither", "other_targets"],
+)
+async def test_offset_paths_already_off_target(
+    swapped,
+    fast_kaiju,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+):
+    """Robots already off target do not count as requiring a large move."""
+
+    configuration, fps, pids = swapped
+
+    options = {"max_large_move_fraction": 0.0}
+    monkeypatch.setitem(config["configuration"], "offset_trajectory", options)
+
+    pid = next(pid for pid in pids if fps[pid].beta < 120)
+    fps[pid].alpha, fps[pid].beta = config["kaiju"]["lattice_position"]
+
+    is_pid = polars.col.positioner_id == pid
+    off_target = is_pid if case != "on_target" else polars.lit(False)
+    current = copy.deepcopy(configuration)
+    current.fibre_data = current.fibre_data.with_columns(
+        on_target=polars.col.assigned & ~off_target,
+        catalogid=polars.col.catalogid + (1 if case == "other_targets" else 0),
+    )
+    current.executed = case != "not_executed"
+    current.is_dither = case == "dither"
+    fps.configuration = current
+
+    if case == "off_target":
+        assert await configuration.get_offset_paths() is True
+        assert pid in configuration._decollided
+        _check_held(configuration, fps, configuration._decollided)
+    else:
+        await _check_no_offset(configuration)
+
+
+async def test_offset_paths_all_off_target(swapped, fast_kaiju):
+    """Not an offset if none of the robots can reach their targets."""
+
+    configuration, fps, pids = swapped
+
+    # Leave only one target, and a robot that is far from it.
+    pid = next(pid for pid in pids if fps[pid].beta < 120)
+    fps[pid].alpha, fps[pid].beta = config["kaiju"]["lattice_position"]
+    configuration.fibre_data = configuration.fibre_data.with_columns(
+        assigned=polars.col.assigned & (polars.col.positioner_id == pid)
+    )
+
+    current = copy.deepcopy(configuration)
+    current.fibre_data = current.fibre_data.with_columns(on_target=False)
+    current.executed = True
+    fps.configuration = current
+
+    await _check_no_offset(configuration)
+
+
+async def _check_no_offset(configuration: Configuration):
+    """Checks that there is no offset and that the configuration is not modified."""
+
+    fibre_data = configuration.fibre_data.clone()
+
+    assert await configuration.get_offset_paths() is False
+
+    assert configuration.fibre_data.equals(fibre_data)
+    assert configuration.offset_trajectory is None
+    assert configuration.to_destination is None
+    assert configuration.from_destination is None
+    assert configuration._decollided == []
+
+
+async def test_offset_paths_folded(swapped, fast_kaiju):
+    configuration, fps, _ = swapped
+    fps.fold()
+
+    await _check_no_offset(configuration)
+
+
+async def test_offset_paths_other_design(swapped, fast_kaiju):
+    """The robots are deployed but far from the targets."""
+
+    configuration, fps, _ = swapped
+    for positioner in fps.values():
+        positioner.alpha, positioner.beta = 100.0, 170.0
+
+    await _check_no_offset(configuration)
+
+
+async def test_offset_paths_no_targets(swapped, fast_kaiju):
+    configuration, *_ = swapped
+    configuration.fibre_data = configuration.fibre_data.with_columns(assigned=False)
+
+    await _check_no_offset(configuration)
+
+
+async def test_offset_paths_unknown_position(swapped, fast_kaiju):
+    configuration, fps, pids = swapped
+    fps[pids[0]].alpha = None
+    configuration.set_command(command := MagicMock())
+    command.status.is_done = False
+
+    await _check_no_offset(configuration)
+    assert "is unknown" in command.warning.call_args.args[0]
+
+
+@pytest.mark.parametrize("n_fail", [1, 2])
+async def test_offset_paths_deadlock(
+    swapped,
+    monkeypatch: pytest.MonkeyPatch,
+    n_fail: int,
+):
+    """Fails if there are deadlocks in the fold or offset trajectories."""
+
+    configuration, *_ = swapped
+    calls: list[int] = []
+
+    async def _get_path_pair(robot_grid, **kwargs):
+        calls.append(1)
+        return *_paths_from_grid(robot_grid), len(calls) == n_fail, [1]
+
+    monkeypatch.setattr(configuration_mod, "get_path_pair_in_executor", _get_path_pair)
+
+    await _check_no_offset(configuration)
+    assert len(calls) == n_fail
+
+
+async def test_offset_paths_disabled(swapped, fast_kaiju):
+    configuration, fps, pids = swapped
+    fps[pids[0]].disabled = True
+
+    assert await configuration.get_offset_paths() is True
+    rows = configuration.fibre_data.filter(polars.col.positioner_id == pids[0])
+    assert rows["offline"].all()
+    assert not rows["on_target"].any()
+
+
+def _place_pair(configuration: Configuration, fps: MockFPS, pids: list[int]):
+    """Makes the target of a robot collide with a neighbour. Returns both robots."""
+
+    grid = configuration.robot_grid
+    for robot in grid.robotDict.values():
+        robot.setAlphaBeta(fps[robot.id].alpha, fps[robot.id].beta)
+
+    for pid in pids:
+        robot = grid.robotDict[pid]
+        alpha, beta = robot.alpha, robot.beta
+        for dalpha, dbeta in [(a, b) for a in range(-28, 29, 4) for b in (-20, 0, 20)]:
+            if not (0 <= alpha + dalpha <= 360 and 0 <= beta + dbeta <= 180):
+                continue
+            robot.setAlphaBeta(alpha + dalpha, beta + dbeta)
+            if grid.isCollided(pid):
+                return pid, (alpha + dalpha, beta + dbeta)
+        robot.setAlphaBeta(alpha, beta)
+
+    raise RuntimeError("Cannot find a collision.")
+
+
+async def test_offset_paths_collision(
+    swapped,
+    fast_kaiju,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A robot that would collide at its target is not moved."""
+
+    configuration, fps, pids = swapped
+    monkeypatch.setitem(
+        config["configuration"],
+        "offset_trajectory",
+        {"distance_tolerance": 20.0},
+    )
+
+    pid, (alpha, beta) = _place_pair(configuration, fps, pids)
+
+    # Keep only the robot that collides so that the neighbours do not move.
+    is_pid = polars.col.positioner_id == pid
+    configuration.fibre_data = configuration.fibre_data.with_columns(
+        assigned=polars.col.assigned & is_pid,
+        alpha=polars.when(is_pid).then(alpha).otherwise(polars.col.alpha),
+        beta=polars.when(is_pid).then(beta).otherwise(polars.col.beta),
+    )
+
+    assert await configuration.get_offset_paths() is True
+    assert configuration._decollided == [pid]
+    assert configuration.robot_grid.getCollidedRobotList() == []
+
+
+async def test_offset_paths_current_collided(swapped, fast_kaiju):
+    """Robots that do not move and are already collided cannot be fixed."""
+
+    configuration, fps, pids = swapped
+
+    pid, (alpha, beta) = _place_pair(configuration, fps, pids)
+    fps[pid].alpha, fps[pid].beta = alpha, beta
+
+    # Leave as assigned a robot that is not involved in the collision.
+    collided = configuration.robot_grid.getCollidedRobotList()
+    other = next(p for p in pids if p not in collided)
+    configuration.fibre_data = configuration.fibre_data.with_columns(
+        assigned=polars.col.assigned & (polars.col.positioner_id == other)
+    )
+
+    await _check_no_offset(configuration)
+
+
+async def test_clone_drops_offset_trajectory(configuration: Configuration):
+    configuration.configuration_id = 1
+    configuration.offset_trajectory = {1: {"alpha": [(0, 0)], "beta": [(0, 0)]}}
+
+    new = await configuration.clone(write_to_database=False)
+    assert new.offset_trajectory is None
+
+
 # --- DitheredConfiguration --------------------------------------------------------
 
 

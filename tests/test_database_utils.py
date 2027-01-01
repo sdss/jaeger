@@ -17,6 +17,8 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from typing import Any
+
 import numpy
 import pytest
 from astropy.io import fits
@@ -39,6 +41,7 @@ from . import check_database
 
 DESIGN_ID = 21637
 OTHER_DESIGN_ID = 21636  # A design with a different assignment hash.
+UNUSED_DESIGN_ID = 50323
 
 
 @pytest.fixture()
@@ -249,6 +252,33 @@ def test_get_designid_from_queue_first_position_not_one(queue):
 # --- match_assignment_hash -------------------------------------------------------
 
 
+def _copy_assignments(from_id: int, to_id: int, swap_fibres: bool = False):
+    """Replaces the assignments of a design with those of another one."""
+
+    Assignment = targetdb.Assignment
+    Instrument = targetdb.Instrument
+
+    # Select only these columns since others may not exist in the test database.
+    instruments: Any = Instrument.select(Instrument.label, Instrument.pk).tuples()
+    pks = {label: pk for label, pk in instruments}
+    boss, apogee = pks["BOSS"], pks["APOGEE"]
+    swap = {boss: apogee, apogee: boss} if swap_fibres else {}
+
+    query = Assignment.select().where(Assignment.design == from_id)
+    rows: list[Any] = list(query.dicts())
+    for row in rows:
+        row.pop("pk")
+        row["design"] = to_id
+        row["instrument"] = swap.get(row["instrument"], row["instrument"])
+
+    # Move the original assignments to another design. They cannot be deleted because
+    # other tables reference them.
+    Assignment.update(design=UNUSED_DESIGN_ID).where(
+        Assignment.design == to_id
+    ).execute()
+    Assignment.insert_many(rows).execute()
+
+
 def test_match_assignment_hash(rollback):
     # Same design ID does not query the database.
     assert match_assignment_hash(1, 1) is True
@@ -260,7 +290,32 @@ def test_match_assignment_hash(rollback):
         targetdb.Design.design_id == OTHER_DESIGN_ID
     ).execute()
 
+    # The hashes match but the targets are not observed with the same fibres.
+    assert match_assignment_hash(DESIGN_ID, OTHER_DESIGN_ID) is False
+
+    _copy_assignments(DESIGN_ID, OTHER_DESIGN_ID)
     assert match_assignment_hash(DESIGN_ID, OTHER_DESIGN_ID) is True
+
+    _copy_assignments(DESIGN_ID, OTHER_DESIGN_ID, swap_fibres=True)
+    assert match_assignment_hash(DESIGN_ID, OTHER_DESIGN_ID) is False
+
+
+def test_get_designid_from_queue_swapped_fibres(queue, rollback):
+    """Designs with the same targets but other fibres are not grouped."""
+
+    hash_ = targetdb.Design.get_by_id(DESIGN_ID).assignment_hash
+    targetdb.Design.update(assignment_hash=hash_).where(
+        targetdb.Design.design_id == OTHER_DESIGN_ID
+    ).execute()
+
+    queue.insert(design_id=DESIGN_ID, position=1).execute()
+    queue.insert(design_id=OTHER_DESIGN_ID, position=2).execute()
+
+    _copy_assignments(DESIGN_ID, OTHER_DESIGN_ID)
+    assert get_designid_from_queue(pop=False, epoch_delay=True) == (DESIGN_ID, 900.0)
+
+    _copy_assignments(DESIGN_ID, OTHER_DESIGN_ID, swap_fibres=True)
+    assert get_designid_from_queue(pop=False, epoch_delay=True) == (DESIGN_ID, 450.0)
 
 
 # --- load_holes --------------------------------------------------------------------
